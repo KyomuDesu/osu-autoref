@@ -183,4 +183,18 @@ body[data-view=live] .between:first-child{gap:8px}
 #manual{order:2;margin-top:7px}
 #manual[style*="none"]{margin:0}
 #amend:empty{margin:0}
+input[aria-invalid=true],textarea[aria-invalid=true]{border-color:#c14545;box-shadow:0 0 0 2px #c145451a}
+dialog.reviewSheet{width:min(660px,92vw);max-width:92vw}
+.reviewRows{max-height:46vh;overflow:auto;padding-right:6px}
+.reviewRow{display:grid;grid-template-columns:1.6fr 74px 1fr 1.45fr;gap:10px;align-items:center;padding:4px 0}
+.reviewRow select{min-width:0;width:100%;padding:6px 8px;height:36px}
+.reviewRow b{text-transform:capitalize}
+.reviewRow .protect{color:#2367bd}.reviewRow .pick{color:#087763}.reviewRow .ban{color:#bf4545}
+#liveWins{font-size:21px;font-weight:700;margin:12px 0 16px;text-align:center;color:#095e54}
+#planNext{color:#1e4c52;font-weight:600}
+#tools:not(:empty){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.commandGroup{padding:5px 10px;border-left:2px solid #d3e7e3}
+.commandGroup button{white-space:nowrap}
+.leaveDesk[hidden]{display:none!important}
+@media(max-width:1000px){#tools:not(:empty){gap:5px}.commandGroup{padding:3px 6px}}
 

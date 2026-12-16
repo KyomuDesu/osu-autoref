@@ -55,7 +55,7 @@ def validate(c, pool_text):
     check(all(parse_one(label(i))==i for i in ids)
           and ((set(teams)=={"players"} and (bool(ids) or c.get("walkins"))) or all(len(t) >= size for t in teams.values())), "参赛名单无效或人数不足")
     if set(teams) == {"players"}:
-        check(not any(k.startswith(("TB", "FM")) for k in pool)
+        check(not any(k=="TB" or k.startswith("FM") and not c.get("qual_fm") for k in pool)
               and type(c["passes"]) is int and c["passes"] >= 1, "资格赛分组或轮数错误")
     else:
         check(set(teams) == set(OTHER) and size <= 8 and c["invite"] in ("all", "captains"), "检查队伍和邀请设置")
@@ -118,6 +118,8 @@ class Ref:
 
     def player(self, nick, msg):
         t = self.captain(nick)
+        if not t and not self.q and self.s["phase"]=="draft" and self.s.get("action")=="pick" and getattr(self,"opt",{}).get("team_pick"):
+            t=next((side for side,ids in self.teams.items() if self.names.get(norm(nick)) in ids),None)
         if not t or self.q:
             return
         s = self.s
@@ -164,6 +166,10 @@ class Ref:
             return
         high = max(rolls, key=rolls.get)
         policy=self.c.get("roll_policy","split")
+        if policy=="paired":
+            s.update(phase="choice",paired_order=high,deciders={})
+            self.send(self.label(high)+" | Pick first + Ban second / Ban first + Pick second · pick first / ban first")
+            return
         if policy=="ref":
             s.update(phase="choice",deciders={},ref_order=True)
             return
@@ -248,9 +254,9 @@ class Ref:
             a["count"] = int(msg[9:])
         elif m := re.fullmatch(r"Slot +\d+ +(Not Ready|Ready|No Map) +https://osu\.ppy\.sh/(?:u|users)/(\d+) +(.+)", msg):
             name, meta = m[3].strip(), ""
-            tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|EZ|HD|HR)(.+)\]$", name)
+            tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|Hard Rock|DoubleTime|HalfTime|Nightcore|Flashlight|SuddenDeath|Perfect|SpunOut|Relax|EZ|HD|HR|DT|FL|HT|NF|NC|SD|SO|PF)(.+)\]$", name, re.I)
             if tag:
-                name, meta = name[:tag.start()], tag[1]
+                name, meta = name[:tag.start()], re.sub(r"Hard Rock","HardRock",tag[1],flags=re.I)
             team = re.search(r"Team (Red|Blue)", meta)
             a["rows"][norm(name)] = dict(slot=int(msg.split()[1]), uid=int(m[2]), display=name.strip(), ready=m[1]=="Ready", missing=m[1]=="No Map",
                                          team=team[1].lower() if team else None,
@@ -337,7 +343,7 @@ class Ref:
             team = next(t for t, ids in self.teams.items() if uid in ids)
             original=self.c["teams"][team][self.teams[team].index(uid)]
             factor = Decimal(str(self.c["multipliers"].get(factor_key(original), 1)))
-            if row["ez"]:
+            if row["ez"] and (s["key"].startswith("FM") or s["key"]=="TB" and self.c.get("tb_weight")):
                 if self.c.get("ezhd") and re.search(r"\b(?:hidden|hd|ezhd|hdez)\b",row.get("metadata",""),re.I):
                     factor *= Decimal(str(self.c.get("map_ezhd",{}).get(self.pool[s["key"]]) or self.c["ezhd"]))
                 else:factor *= Decimal(str(self.c.get("map_ez",{}).get(self.pool[s["key"]]) or self.c.get("options",{}).get(s["key"][:2].lower()+"_ez") or self.c["ez"]))

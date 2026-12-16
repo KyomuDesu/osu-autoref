@@ -1,4 +1,4 @@
-const columnsFor=q=>q?['NM','HD','HR','DT']:['NM','HD','HR','DT','FM','TB']
+const columnsFor=q=>q?['NM','HD','HR','DT',...(g?.qualFM?['FM']:[])]:['NM','HD','HR','DT','FM','TB']
 function mapId(raw){
  const text=raw.trim()
  if(!text)return ''

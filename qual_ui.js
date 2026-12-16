@@ -26,7 +26,7 @@ function qualifierBoard(phase,left,slots){
  if(s.manual&&!s.makeup&&['starting','playing'].includes(live.status)){
   body+=note(t('本局进行中，结束后可校准进度。','Progress can be adjusted after this map finishes.'))
  }else if(s.manual&&!state.demo&&!s.makeup&&!(auth.client&&auth.secret)){
-  body+=note(t('未配置 OAuth，无法扫描 MP。可直接点「校准进度」，重新核对只刷新房间。','MP scans need OAuth. Use Sync progress without OAuth. Recheck only refreshes the room.'))
+  body+=note(t('未配置 OAuth，无法扫描 MP。可直接点「校准进度」。','MP scans need OAuth. Use Sync progress without OAuth.'))
  }else if(s.needs_sync||s.manual&&state.scan?.state){
   const scan=state.scan||{}
   const info=scan.state==='busy'?t('正在读取 MP 历史…','Reading MP history…'):scan.state==='ready'?t('MP 已完成 '+scan.count+' 张，待补 '+scan.pending+' 项','MP · '+scan.count+' completed · '+scan.pending+' pending'):scan.error||t('请核对断线期间的进度','Check room progress')
@@ -60,7 +60,7 @@ function qualifierActions(available,undo){
  if(!available)return ''
  if(s.readonly)return B(t('尝试接管','Claim room'),()=>act('claim',{auth}),'small')
  let buttons=qualControls()+undo
- if(s.phase!=='done')buttons+=action(t('重新核对','Recheck'),'recheck')
+
  if(s.manual){
   if(!state.demo&&auth.client&&auth.secret)buttons+=B(t('扫描 MP','Scan MP'),()=>act('rescan',{auth}),'small')
   if(scan?.state==='ready')buttons+=B(t('核对并采用','Review MP'),()=>modal(t('采用 MP 进度？','Use MP results?'),scan.detail.join('   /   ')+'  · '+scan.pending+t(' 项待补',' pending'),()=>act('apply_scan')),'small primary')
@@ -76,7 +76,7 @@ function qualifierActions(available,undo){
   if(s.phase==='review'){
    if(s.key&&!s.needs_sync)buttons+=action(t('重赛','Replay'),'replay')
    if(!s.aborted&&!s.makeup&&Object.keys(s.scores||{}).length)buttons+=action(t('保留成绩并补图','Keep scores & make up'),'makeup')
-  }else if(!s.needs_sync)buttons+=action(s.makeup?t('延长等待','Extend wait'):t('继续核对','Continue'),'release','primary small')
+  }else if(!s.needs_sync)buttons+=action(s.makeup?t('延长等待','Extend wait'):t('处理完成，继续比赛','Resolved · Continue'),'release','primary small')
   return buttons
  }
  if(state.demo)buttons+=action(t('下一步 →','Step →'),'step','small primary')

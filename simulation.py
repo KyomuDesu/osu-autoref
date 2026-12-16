@@ -37,6 +37,9 @@ class Simulation:
                 chat(captain,"!roll")
                 bot(f"{captain} rolls {n} point(s)")
         elif p=="choice":
+            if s.get("paired_order"):
+                chat(r.display[str(r.teams[s["paired_order"]][0])],"pick first")
+                return
             if s.get("choose_right"): chat(r.display[str(r.teams[s["choose_right"]][0])],"pick")
             for act,t in s["deciders"].items():
                 chat(r.display[str(r.teams[t][0])],act+" first")

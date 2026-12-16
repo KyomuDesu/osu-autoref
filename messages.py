@@ -110,6 +110,8 @@ def bp_intro(r):
         other=high if policy=="both" else low
         rule=f"{high}先 Pick" if zh else f"{high} picks first"
         if ban:rule+=f"，{other}先 Ban" if zh else f", and {other.lower()} bans first"
+    elif policy=="paired":
+        rule="高点选择先 Pick 后 Ban，或先 Ban 后 Pick" if zh else "Roll winner chooses first Pick or first Ban. The other team goes first in the remaining action."
     elif policy=="ref":
         rule="Roll 后由裁判录入先手" if zh else "The referee will confirm the order after both rolls."
     elif not ban:

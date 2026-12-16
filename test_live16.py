@@ -150,7 +150,10 @@ class Live(unittest.TestCase):
         self.verify([1,2],ready=False)  # A return invite requires a verified visit.
         self.verify([1])
         self.r.poll_at=2000
-        for n in [0,9,1,6]:self.tick(n)
+        for n in [0,9,1,6,13]:self.tick(n)
+        self.assertEqual(self.out.count("!mp invite #2"),1)
+        self.tick(1)
+        self.tick(30)
         self.assertEqual(self.out.count("!mp invite #2"),3)
         self.verify([1,2],ready=False)
         self.tick(30)

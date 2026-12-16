@@ -8,10 +8,33 @@ async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){ring();t
 function bind(fn){return handlers.push(fn)-1}
 function B(text,fn,cls='',raw=false){return '<button class="'+cls+'" onclick="run(handlers['+bind(fn)+'])">'+(raw?text:E(text))+'</button>'}
 function field(obj,k,title,type='text',hint='',after=null,wide=false){
- let val=obj[k]??'',idx=bind(el=>{obj[k]=type=='check'?el.checked:type=='number'||typeof obj[k]=='number'?Number(el.value):el.value;if(after){if(['number','text','area'].includes(type)){if(!el.matches(':focus'))setTimeout(()=>{if(!busy&&el.isConnected)after()},160);else after()}else after()}})
+ const decimal=type==='decimal'||['ez','ezhd'].includes(k)
+ if(decimal)type='text'
+ const numeric=type==='number',limit=({percentage:100,ts:16,passes:999,qual_pause_seconds:3600,pause_seconds:3600})[k]||86400
+ const lower=['ts','passes','swissCount','per_game','pause_seconds','qual_pause_seconds','ready','draft','clear','solo'].includes(k)?1:0
+ let val=obj[k]??'',idx=bind(el=>{
+ let msg=''
+ if(decimal||numeric||k==='client'){
+   if(decimal){
+    const normalized=el.value.replace(/[^\d.]/g,'')
+    if(!/^\d{0,4}(?:\.\d{0,6})?$/.test(normalized))el.value=obj[k]??''
+    else el.value=normalized.replace(/^\./,'0.')
+   }
+   if(k==='client')el.value=el.value.replace(/\D/g,'')
+   if(decimal&&(!el.value&&!/^\d+$/.test(k)||el.value&&(!/^\d+(\.\d+)?$/.test(el.value)||!(+el.value>0&&+el.value<10000))))msg=t('请输入大于 0 的倍率','Enter a positive multiplier')
+   if(numeric&&(el.value===''||!Number.isInteger(+el.value)||+el.value<lower||+el.value>limit))msg=lower+' – '+limit
+ }else if(k==='repo'&&el.value&&!/^[\w-]+\/[\w.-]+$/.test(el.value.trim()))msg='owner/repo'
+ else if(k==='channel'&&el.value&&!/^(?:#?mp_|https:\/\/osu\.ppy\.sh\/(?:mp|community\/matches)\/)?\d+$/.test(el.value.trim()))msg='MP ID'
+ else if(k==='mult'&&el.value.split(/\n/).some(l=>l.trim()&&(!/^.+\s*=\s*\d+(\.\d+)?\s*$/.test(l)||!(+l.split('=')[1]>0))))msg='Player = 1.1'
+ else if(['groups','extra'].includes(k)&&el.value&&!/^[a-z0-9 ,，\s]+$/i.test(el.value))msg='A4 B4 C12'
+ else if(['time','date'].includes(type)&&!el.value)msg=t('请填写日期和时间','Enter date and time')
+ el.setCustomValidity(msg)
+ if(msg){el.setAttribute('aria-invalid','true');return}
+ el.removeAttribute('aria-invalid')
+ obj[k]=type=='check'?el.checked:type=='number'||typeof obj[k]=='number'?Number(el.value):el.value;if(after){if(['number','text','area'].includes(type)){if(!el.matches(':focus'))setTimeout(()=>{if(!busy&&el.isConnected)after()},160);else after()}else after()}})
  let at=' on'+(after||type=='check'||typeof type=='object'?'change':'input')+'="handlers['+idx+'](this)"'
  if(type=='check')return '<label class="check"><input type="checkbox" '+(val?'checked':'')+at+'>'+E(title)+'</label>'
- let content=typeof type=='object'?'<select'+at+'>'+Object.entries(type).map(([v,n])=>'<option value="'+E(v)+'" '+(String(v)==String(val)?'selected':'')+'>'+E(n)+'</option>').join('')+'</select>':type=='area'?'<textarea rows="4"'+at+'>'+E(val)+'</textarea>':'<input autocomplete="off" type="'+type+'" value="'+E(val)+'"'+at+'>'
+ let content=typeof type=='object'?'<select'+at+'>'+Object.entries(type).map(([v,n])=>'<option value="'+E(v)+'" '+(String(v)==String(val)?'selected':'')+'>'+E(n)+'</option>').join('')+'</select>':type=='area'?'<textarea rows="4"'+at+'>'+E(val)+'</textarea>':'<input '+(decimal?'inputmode="decimal" ':numeric?'min="'+lower+'" max="'+limit+'" step="1" ':'')+'autocomplete="off" type="'+type+'" value="'+E(val)+'"'+at+'>'
  return '<label class="field '+(wide?'wide':'')+'">'+E(title)+content+(hint?'<small>'+E(hint)+'</small>':'')+'</label>'
 }
 const row=(s,c='')=>'<div class="row wrap '+c+'">'+s+'</div>',grid=(s,c='')=>'<div class="grid '+c+'">'+s+'</div>',card=(h,s)=>'<div class="card">'+(h?'<h3>'+E(h)+'</h3>':'')+s+'</div>',note=s=>'<div class="note">'+E(s)+'</div>',head=(a,b,c)=>'<div class="eyebrow">'+E(a)+'</div><h1>'+E(b)+'</h1><p>'+E(c)+'</p>',badge=x=>'<span class="badge">'+E(x)+'</span>'
@@ -21,9 +44,10 @@ function fresh(){return {id:cryptoId(),name:'',short:'',mode:0,score:3,h2h:false
 function cryptoId(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function sample(){let x=fresh(),a=x.stages[0];Object.assign(x,{name:'Orbit Cup',short:'OC',sample:true});Object.assign(a,{red:'murorachi',blue:'Harunari',actions:['protect','ban','ban',...Array(6).fill('pick')],pool:'[NM]\n101\n102\n103\n104\n105\n106\n[HD]\n107\n108\n109\n[HR]\n110\n111\n112\n[DT]\n113\n114\n115\n[FM]\n116\n117\n118\n[TB]\n119'});let q=stage(true);q.size=2;q.rosters.A1='Kyomu\nPlayer B';q.pool='[NM]\n101\n[HD]\n102';x.stages.unshift(q);openP(x,1,1)}
 function openP(x,k=0,i=0){p=copy(x);setupProfile();windowData.channel='';j=i;step=k;screen='edit';editing=true;draw()}
+function endedDesk(){return !!(state.s?.closed||(!state.online&&state.s?.error))}
 function go(s){screen=s;draw()}
-async function save(quiet=false){initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let bank=new Map(Object.entries(p.bank||{}));for(let st of p.games)if(!p.stages.find(s=>s.sid==st.sid)?.q)for(let k of ['red','blue']){let name=p.size==1?st[k].split(/[\n,，]/)[0]:st[k+'Name'];if(name.trim()&&st[k].trim())bank.set(name,st[k])}p.bank=Object.fromEntries(bank);let list=db.profiles.filter(x=>x.id!==p.id);list.unshift(copy(p));await api('save',{profiles:list});db.profiles=list;if(quiet!==true)toast(t('赛事已保存','Profile saved'))}
-async function boot(){db=await api('boot');prefs=await api('preferences');zh=prefs.lang?prefs.lang==='zh':/^zh/i.test(navigator.language);Object.assign(auth,await api('api_credentials'));auth.rememberApi=prefs.rememberApi!==false;auth.hideApi=!!prefs.hideApi;soundEnabled=prefs.sound!==false;auth.nick=db.account||db.nick;state=db.state;if(state.s)screen='live';else if(!unlocked&&!db.account)screen='login';draw();if(prefs.autoSync&&prefs.repo&&!state.s)await run(()=>syncProfiles(null,true))}
+async function save(quiet=false){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let bank=new Map(Object.entries(p.bank||{}));for(let st of p.games)if(!p.stages.find(s=>s.sid==st.sid)?.q)for(let k of ['red','blue']){let name=p.size==1?st[k].split(/[\n,，]/)[0]:st[k+'Name'];if(name.trim()&&st[k].trim())bank.set(name,st[k])}p.bank=Object.fromEntries(bank);let list=db.profiles.filter(x=>x.id!==p.id);list.unshift(copy(p));await api('save',{profiles:list});db.profiles=list;if(quiet!==true)toast(t('赛事已保存','Profile saved'))}
+async function boot(){db=await api('boot');prefs=await api('preferences');zh=prefs.lang?prefs.lang==='zh':/^zh/i.test(navigator.language);Object.assign(auth,await api('api_credentials'));auth.rememberApi=prefs.rememberApi!==false;auth.hideApi=!!prefs.hideApi;soundEnabled=prefs.sound!==false;auth.nick=db.account||db.nick;state=db.state;if(state.s&&!endedDesk())screen='live';else if(!unlocked&&!db.account)screen='login';draw();if(!window.checkedRepos&&!state.s){window.checkedRepos=true;await run(pullOnLaunch)}}
 function deletionSettings(){
  let profiles=db.profiles.filter(x=>!x.sample)
  if(!profiles.length)return ''
@@ -47,6 +71,7 @@ function deleteButton(profile){
    if(p?.id===original.id){
     p=g=editingGame=null;editing=false;step=j=0;windowData.channel=''
    }
+   if(endedDesk())state={}
    go(state.s?'live':'home')
    toast(t('已删除 ','Deleted ')+original.name)
   })
@@ -66,7 +91,8 @@ function changeStage(k){j=k;windowData.channel='';draw(true)}
 function refresh(){draw(true)}
 const windowData={channel:''}
 async function start(op,key){
- if(state.s)throw Error(t('请先断开当前比赛','Disconnect current match first'))
+ if(endedDesk()){await api('disconnect');state={}}
+ if(state.s)throw Error(t('已有比赛正在执裁，请返回比赛','Another match is live'))
  if(op!='restore'&&!p.sample)await save()
  if(op=='live'&&currentGame()?.active&&roundMatches(g).find(m=>m.id==currentGame().active)?.score)throw Error(t('本场已完赛，请重新选择对阵','This fixture is complete'))
  toast(t('正在准备…','Preparing…'))
@@ -91,9 +117,9 @@ function manualTools(){
   else return issue()
  },m==='close'||m==='abort'?'small danger':'small')
  const group=(label,body)=>'<div class="commandGroup"><strong>'+label+'</strong>'+row(body)+'</div>'
- return group(t('比赛','Match'),send('start 5')+send('start')+send('abort'))+
- group(t('计时','Timer'),send('timer 120')+send('timer 90')+send('aborttimer'))+
- group(t('房间','Room'),send('settings')+(state.q?send('size 16'):'')+send('close',true))
+ return group(t('比赛','Match'),send('start 5')+send('abort'))+
+ group(t('计时','Timer'),send('timer 120')+send('timer 90'))+
+ group(t('房间','Room'),send('settings')+send('close',true))
 }
 async function leaveDesk(){
  await api('disconnect')
@@ -114,7 +140,7 @@ function chatKey(e){
  e.preventDefault()
  run(sendRoomText)
 }
-function live(){return '<div class="between">'+row(badge(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'<b id="roomname">'+E(state.room.slice(9))+'</b>')+'<div class="chatbar"><button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button><button class="plain small" onclick="expandChat(this)" aria-expanded="false">'+t("展开聊天","Expand chat")+'</button></div>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('断开连接','Disconnect'),()=>state.s.closed?leaveDesk():modal(t('断开连接？','Disconnect?'),t('不会关闭房间。','The room stays open.'),leaveDesk),'small leaveDesk')+'</div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+' </div><div id="amend"></div><div class="logs" role="log" aria-live="off"></div>'}
+function live(){return '<div class="between">'+row(badge(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'<b id="roomname">'+E(state.room.slice(9))+'</b>')+'<div class="chatbar"><button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button></div>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+' </div><div id="amend"></div><div class="logs" role="log" aria-live="off"></div>'}
 let alerted='',lastLog='',lastControl=''
 function showRoster(){
  const d=$('dialog'),s=state.s
@@ -242,7 +268,7 @@ function update(){
  let cmd=(a,b,x,c='small')=>B(t(a,b),()=>act(x),c)
  const latest=state.undo?.[0]
  const undoButton=latest?B('↶ '+t('撤销 ','Undo ')+decisionLabel(latest),requestUndo,'small undo-action'):''
- $('#actions').innerHTML=state.q?row(qualifierActions(available,undoButton),'gap'):available?row(qualControls()+undoButton+(demo&&!s.manual&&!s.call&&s.phase!='done'?cmd('下一步 →','Step →','step','primary')+(s.phase=='starting'?cmd('模拟掉线','Simulate DC','dc'):''):'')+(!s.manual?(s.call?cmd('裁判恢复','Continue','release'):s.phase=='paused'?(s.paused_by=='tech'?cmd('结束技术暂停','End tech pause','tech','primary'):cmd('裁判恢复','Continue','release')):['lobby','draft','choice','roll','ready','settle'].includes(s.phase)?cmd('技术暂停','Tech pause','tech'):'')+cmd('补邀全员','Invite all','reinvite')+(s.phase=='lobby'?cmd('核对开赛','Begin','begin'):'')+(s.phase=='review'?cmd('重打','Replay','replay')+(state.q?cmd('批准补图','Make-up','makeup'):''):''):''),'gap'):''
+ $('#actions').innerHTML=state.q?row(qualifierActions(available,undoButton),'gap'):available?row(qualControls()+undoButton+(demo&&!s.manual&&!s.call&&s.phase!='done'?cmd('下一步 →','Step →','step','primary')+(s.phase=='starting'?cmd('模拟掉线','Simulate DC','dc'):''):'')+(!s.manual?(s.call?cmd('处理完成，继续比赛','Resolved · Continue','release','primary small'):s.phase=='paused'?(s.paused_by=='tech'?cmd('结束技术暂停','End tech pause','tech','primary'):cmd('裁判恢复','Continue','release')):['lobby','draft','choice','roll','ready','settle'].includes(s.phase)?cmd('技术暂停','Tech pause','tech'):'')+cmd('补邀全员','Invite all','reinvite')+(s.phase=='lobby'?cmd('核对开赛','Begin','begin'):'')+(s.phase=='review'?cmd('重打','Replay','replay')+(state.q?cmd('批准补图','Make-up','makeup'):''):''):''),'gap'):''
  if(available&&s.ref_order&&s.phase==='choice'&&!s.manual){
  const v={pick:'red',ban:'blue'}
  $('#actions').innerHTML=row(field(v,'pick','First Pick',labels)+field(v,'ban','First Ban',labels)+B(t('确认先手','Confirm order'),()=>act('order_entry',v),'primary'))
@@ -251,13 +277,12 @@ function update(){
  const v={code:state.legal[0]},turn=s.turn,step=s.step
  $('#actions').innerHTML=row(field(v,'code',labels[turn]+' · Protect',opts(...state.legal))+B(t('确认 Protect','Confirm Protect'),()=>act('protect_entry',{turn,step,code:v.code}),'primary'))
  }
- let vals={...s.wins}
- $('#amend').innerHTML=s.manual&&!state.q&&s.phase=="paused"&&["ready","draft","choice","roll"].includes(s.before)?row(field(vals,"red",labels.red,"number")+field(vals,"blue",labels.blue,"number")+B(t("更正局分","Correct score"),()=>act("adjust",vals),"small")):""
+ $('#amend').innerHTML=s.manual&&!state.q&&s.first?.pick&&s.first?.ban&&!['starting','playing','aborting'].includes(s.phase)&&!['starting','playing'].includes(room.status)?B(t('校对进度','Review progress'),reviewMatch,'primary small'):''
  $('#tools').innerHTML=available&&s.manual&&!s.readonly?manualTools():''
  $('#manual').style.display=available&&!s.readonly?'flex':'none'
  $('#command').placeholder=s.manual?t('发送聊天或 !mp 指令','Chat or !mp command'):t('以裁判身份发送聊天消息','Chat as referee')
  $('#amend').hidden=!available
- $('.leaveDesk').textContent=s.closed?t('返回','Back'):t('断开连接','Disconnect')
+ $('.leaveDesk').hidden=!endedDesk()&&s.phase!=='done'
  if($('header .danger'))$('header .danger').hidden=!available||!!s.readonly
  
  if($('header .danger'))$('header .danger').textContent=s.manual?t('恢复自动','Automate'):t('人工接管','Take over')
@@ -300,13 +325,6 @@ async function copyMP(){
  }
  toast(t('已复制 MP 链接','MP link copied'))
 }
-function expandChat(button){
- const box=$('.logs'),follow=box.scrollHeight-box.scrollTop-box.clientHeight<48
- const on=button.closest('.between').parentElement.classList.toggle('chat-wide')
- button.setAttribute('aria-expanded',String(on))
- button.textContent=on?t('还原','Restore'):t('展开聊天','Expand chat')
- if(follow)box.scrollTop=box.scrollHeight
-}
 function linkedText(text){
  let html='',offset=0
  for(const match of text.matchAll(/https?:\/\/[^\s<>"‘’“”，。！？、）]+/ig)){
@@ -319,10 +337,7 @@ function linkedText(text){
  return html+E(text.slice(offset))
 }
 function drawChat(logs,s){
- if(s.call||s.error||s.needs_sync){
-  const expanded=$('.chatbar [aria-expanded="true"]')
-  if(expanded)expandChat(expanded)
- }
+
  const box=$('.logs'),refs=new Set(state.refs||[])
  $('#copyMP').hidden=!mpLink()
  box.onclick=e=>{
@@ -387,5 +402,61 @@ function absenceDialog(){
  B(t('仅本图强开','Force this map'),()=>{d.close();modal(t('强制开始？','Force start?'),t('本图跳过缺席和 Ready 检查。','Bypass attendance and Ready for this map.'),()=>act('short_start'))},'danger')+
  (rows?B(t('确认','Confirm'),async()=>{d.close();await act('absence',{choices})},'primary'):'')+'</footer>'
  d.showModal()
+}
+function reviewMatch(){
+ const {s,draft,reviewVersion,labels,pool}=state,d=$('dialog'),first={...s.first}
+ const other=x=>x==='red'?'blue':'red'
+ let n=0,seq=0,valid=false
+ const rows=[...draft,'TB'].map((token,i)=>{
+   const tb=token==='TB',kind=tb?'pick':token.slice(0,-1),entry=s.log[i]
+   const result=kind==='pick'?s.results[n++]:null
+   let code=tb?(result||s.key==='TB'?'TB':''):entry?(entry[2]||'-'):''
+   let winner=result?.winner||''
+   if(!winner&&result?.totals&&result.totals.red!==result.totals.blue)winner=result.totals.red>result.totals.blue?'red':'blue'
+   return [code,winner,entry?.[0]||(tb?first.pick:token.endsWith('A')?first[kind]:other(first[kind]))]
+ })
+ const options=(vals,sel)=>Object.entries(vals).map(([id,name])=>'<option value="'+E(id)+'" '+(sel===id?'selected':'')+'>'+E(name)+'</option>').join('')
+ const sides={red:labels.red,blue:labels.blue}
+ const maps=opts(...pool.filter(k=>k!=='TB'))
+ const timed=s.extra_active||s.extra_time?.length
+ d.classList.add('reviewSheet')
+ d.addEventListener('close',()=>d.classList.remove('reviewSheet'),{once:true})
+ d.innerHTML='<h2>'+t('校对进度','Review progress')+' · BO'+state.bo+'</h2><div id="liveWins"></div><div class="reviewRows">'+
+ [...draft,'TB'].map((token,i)=>{
+ const [code,winner,team]=rows[i],tb=token==='TB',kind=tb?'pick':token.slice(0,-1)
+ return '<div class="reviewRow"><select aria-label="Team" data-col="2">'+options(sides,team)+'</select><b class="'+kind+'">'+(tb?'TB':kind)+'</b><select aria-label="Map" data-col="0">'+options({'':'—',...(tb?{TB:'TB'}:maps),...(kind==='pick'?{}:{'-':t('跳过','Skip')})},code)+'</select>'+(kind==='pick'?'<select aria-label="Winner" data-col="1">'+options({'':t('未决','Pending'),...sides},winner)+'</select>':'')+'</div>'
+ }).join('')+'</div>'+(timed?'<label class="check"><input id="cancelExtra" type="checkbox">'+t('若进度发生变化，取消剩余暂停','Cancel remaining timeouts if progress changes')+'</label>':'')+
+ '<p id="planNext"></p><footer>'+B(t('取消','Cancel'),()=>d.close())+'<button class="primary" id="acceptReview" disabled>'+t('确认校对','Apply')+'</button></footer>'
+ const payload=()=>({rows,revision:reviewVersion,cancelTime:!!$('#cancelExtra')?.checked})
+ const btn=$('#acceptReview'),next=$('#planNext')
+ async function preview(){
+  const id=++seq
+  valid=false;btn.disabled=true
+  const count=k=>rows.filter(v=>v[1]===k).length
+  $('#liveWins').textContent=labels.red+'   '+count('red')+' – '+count('blue')+'   '+labels.blue
+  try{
+   const a=await api('review_preview',payload())
+   if(id!==seq||!d.open)return
+   const [kind,val,team]=a.target
+   let action=kind==='done'?labels[val]+t(' 获胜，结束比赛',' wins · End match'):kind==='draft'?labels[team]+' · '+val:val+' · Ready'
+   if(a.same&&a.active)action=t('继续暂停','Continue timeout')+' · '+labels[a.active]+' → '+action
+   if(a.same&&a.left)action+=' · '+Math.ceil(a.left)+'s'
+   if(a.queued.length)action+=' · '+t('排队暂停 ','Queued ')+a.queued.map(([k,v])=>labels[k]+' '+v+'s').join(' / ')
+   next.textContent=t('恢复自动后将执行 ','On resume · ')+action
+   valid=true;btn.disabled=false
+  }catch(e){if(id===seq)next.textContent=e.message}
+ }
+ d.onchange=e=>{
+   const index=Array.from(d.querySelectorAll('.reviewRow')).indexOf(e.target.closest('.reviewRow'))
+   if(index>=0){
+    let col=+e.target.dataset.col
+    rows[index][col]=e.target.value
+    if(col===0&&!e.target.value){rows[index][1]='';const w=e.target.closest('.reviewRow').querySelector('[data-col="1"]');if(w)w.value=''}
+   }
+   preview()
+ }
+ d.addEventListener('close',()=>d.onchange=null,{once:true})
+ btn.onclick=()=>run(async()=>{if(!valid)return;await act('review_apply',payload());d.close();toast(t('已校对，仍为人工接管','Progress saved · Manual control'))})
+ d.showModal();preview()
 }
 

@@ -76,7 +76,7 @@ function setupProfile(){
  }
  if(p.reset){const gf=p.stages.find(grandFinal);if(gf&&!p.stages.some(s=>s.resetEnabled))gf.resetEnabled=true;p.reset=false}
  p.version=9;p.mode=0;p.prefix=true;p.rules=[]
- for(let s of p.stages)s.name=s.name.replace(/^RO?(16|32|64|128)$/,'Round of $1')
+ for(let s of p.stages)s.name=s.name.replace(/^QF$/i,'Quarterfinals').replace(/^SF$/i,'Semifinals').replace(/^RO?(16|32|64|128)$/,'Round of $1')
  editingGame=null
 }
 function gameFrom(s,values={}){
@@ -108,7 +108,7 @@ function draw(keep=false){
  document.body.dataset.step=screen=='edit'?step:''
  let brand='<svg viewBox="0 0 32 32" width="29" height="29"><circle cx="16" cy="16" r="14" stroke="#18b99c" stroke-width="3" fill="none"/><path d="M2 17h8l4-8 5 14 4-9h7" stroke="#087763" stroke-width="3" fill="none"/></svg> AutoRef'
  $('header').innerHTML=screen=='login'?'':row(B(brand,()=>go('home'),'plain wordmark',true)+(screen=='edit'?B(t('赛事库','Library'),()=>go('home'),'plain small'):'')+(screen=='edit'?'<span class="crumb">/</span><b>'+E(p.short||p.name||t('新建赛事','New tournament'))+'</b>':''))+
- row((screen==='live'?B(t('← 返回','← Back'),()=>go('home'),'small'):'')+(state.s?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed?'':B(state.s.manual?t('恢复自动','Automate'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger')):'')+(screen=='edit'?B(t('保存','Save'),save,'plain small'):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="white"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
+ row((screen==='live'?B(t('← 返回','← Back'),()=>endedDesk()||state.s?.phase==='done'?leaveDesk():go('home'),'small'):'')+(state.s&&!endedDesk()?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed?'':B(state.s.manual?t('恢复自动','Automate'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger')):'')+(screen=='edit'?B(t('保存','Save'),save,'plain small'):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="white"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
  let html=({login:loginScreen,account:settingsScreen,home:library,edit:edit,live:live}[screen])()
  renderTabs()
  $('main').innerHTML='<article>'+html+'</article>'
@@ -143,16 +143,17 @@ function ring(){if(soundEnabled)api('ring',{volume:prefs.volume??45}).catch(()=>
 function previewVolume(v){prefs.volume=Number(v);clearTimeout(previewTimer);previewTimer=setTimeout(()=>{preference({volume:prefs.volume});ring()},90)}
 function toggleSound(){soundEnabled=!soundEnabled;preference({sound:soundEnabled});ring();refresh()}
 function settingsScreen(){
- return head('AutoRef   /   Beta v1.0',t('设置','Settings'),'')+
+ return head('AutoRef   /   Beta v1.1',t('设置','Settings'),'')+
  line(t('裁判账号','Account'),db.account?B(t('退出并忘记密码','Sign out & forget'),async()=>{await api('logout');db.account=db.nick=auth.nick=auth.pw=auth.secret='';unlocked=false;go('login')},'small'):B(t('登录','Sign in'),()=>go('login'),'small'),db.account||t('离线模式','Offline'))+
  line(t('界面语言','Interface language'),B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'small'))+
- apiForm()+githubForm()+
- line(t('裁判提示音','Referee alerts'),B(soundEnabled?t('已开启','On'):t('已关闭','Off'),toggleSound,'small')+'<input aria-label="Volume" type="range" min="0" max="100" value="'+(prefs.volume??45)+'" oninput="previewVolume(this.value)">')+
+ apiForm()+
+ (state.s&&!endedDesk()?line(t('当前房间','Active room'),B(t('停止执裁','Stop refereeing'),()=>modal(t('停止执裁？','Stop refereeing?'),t('退出 IRC，保留房间和本地记录。','Leave IRC and keep the room open.'),leaveDesk),'small danger')):'')+
+ line(t('裁判提示音','Referee alerts'),'<button role="switch" aria-label="'+t('裁判提示音','Referee alerts')+'" aria-checked="'+soundEnabled+'" class="toggle '+(soundEnabled?'on':'')+'" onclick="toggleSound()"><span></span></button>'+'<input aria-label="Volume" type="range" min="0" max="100" value="'+(prefs.volume??45)+'" oninput="previewVolume(this.value)">')+
  line(t('诊断与比赛记录','Match diagnostics'),B(t('导出日志','Export logs'),async()=>modal(t('文件已保存','Saved'),await api('export')),'small'),t('包含名单和房间聊天，请谨慎分享。','Includes rosters and room chat.'))
 }
 function library(){
  let rooms=db.games.length?card(t('未结束的房间','Open rooms'),db.games.map(([key,ch,r])=>line(ch,row(B(t('归档','Archive'),()=>modal(t('归档本地记录？','Archive locally?'),ch,async()=>{await api('archive',{key});db.games=db.games.filter(a=>a[0]!==key);refresh()}),'plain small')+B(t('恢复','Resume'),()=>db.account?start('restore',key):go('login'),'small')),r)).join('')):''
- return (prefs.repo&&!state.s?B(t('↻ 更新赛事','↻ Refresh tournaments'),()=>syncProfiles(),'small'):'')+(!auth.client&&!auth.hideApi?'<div class="qalert">'+t('建议配置 osu! OAuth，以便同步 MP 历史。','Set up osu! OAuth to sync match history.')+apiForm()+'</div>':'')+rooms+home()
+ return (!auth.client&&!auth.hideApi?'<div class="qalert">'+t('建议配置 osu! OAuth，以便同步 MP 历史。','Set up osu! OAuth to sync match history.')+apiForm()+'</div>':'')+rooms+home()+B(t('从 GitHub 导入赛事','Import from GitHub'),()=>repoDialog(null),'plain small gap')
 }
 function isSaved(){return !!p&&db.profiles.some(x=>x.id===p.id)}
 function stepBar(){
@@ -239,7 +240,7 @@ function stageEditor(){
  (!['swiss','group'].includes(p.format)&&!p.stages.some(s=>s.name==='Round of 32')?B('Round of 32 → Grand Finals',addElim,'plain small'):'')+
  '','gap')
  out+='<div class="line"></div>'+row(field(g,'name',t('阶段名称','Stage'),'text','',refresh)+(q?'':field(g,'kind',t('类型','Type'),kinds(),'',refresh)+'<div class="grow"></div><b class="bo">BO'+(act.filter(a=>a=='pick').length*2+1)+'</b>'))
- if(q)return out+'<div class="qual-config">'+grid(field(g,'groups',t('房间组','Lobby groups'),'text','A4 = A1–A4　·　C12 = C1–C12')+field(g,'extra',t('加赛房间','Extra lobbies'),'text','EX4 = EX1–EX4')+slim(g,'size',t('自动开赛人数','Auto-start at'))+slim(g,'passes','Runs'),'gap')+'</div>'
+ if(q)return out+line(t('资格赛 FM 图池','Qualifier FM'),'<button role="switch" aria-checked="'+!!g.qualFM+'" class="toggle '+(g.qualFM?'on':'')+'" onclick="handlers['+bind(()=>{if(g.qualFM&&(/\[FM\]/.test(g.pool)||g.lists?.FM?.trim()))return toast(t('请先清空 FM 图池','Clear FM maps first'));g.qualFM=!g.qualFM;refresh()})+']()"><span></span></button>')+'<div class="qual-config">'+grid(field(g,'groups',t('房间组','Lobby groups'),'text','A4 = A1–A4　·　C12 = C1–C12')+field(g,'extra',t('加赛房间','Extra lobbies'),'text','EX4 = EX1–EX4')+slim(g,'passes','Runs'),'gap')+'</div>'
  const owner=p.stages.find(s=>s.resetEnabled)
  out+=line('Bracket reset',owner&&owner!==g?'<button disabled>'+E(owner.name)+'</button>':flag(g,'resetEnabled'))
  return out+row(['protect','ban','pick'].map(k=>chip(k)).join(''),'gap')+
@@ -254,7 +255,7 @@ function moveRound(e,i){
 }
 function addElim(){
  let list=p.stages.slice()
- let items=['Round of 32','Round of 16','QF','SF','Finals','Grand Finals'].map((name,i)=>{
+ let items=['Round of 32','Round of 16','Quarterfinals','Semifinals','Finals','Grand Finals'].map((name,i)=>{
   let n=list.findIndex(s=>name==='Grand Finals'?grandFinal(s):s.name==name)
   if(n>=0&&!(list[n].name=='Finals'&&!list[n].pool&&list[n].actions.join()==stage().actions.join()&&!p.games.some(m=>m.sid==list[n].sid)))return list.splice(n,1)[0]
   let s=n>=0?list.splice(n,1)[0]:stage(false,name)
@@ -266,24 +267,51 @@ function addElim(){
 }
 function apiForm(){
  return '<details class="pref" '+(!auth.client&&!auth.hideApi?'open':'')+'><summary>osu! API · OAuth</summary>'+field(auth,'client','Client ID')+field(auth,'secret','Client secret','password')+row(field(auth,'rememberApi',t('保存到本机','Save on this PC'),'check')+field(auth,'hideApi',t('不再提示','Do not remind me'),'check')+B(t('保存','Save'),async()=>{
+ if($('main :invalid'))return $('main :invalid').reportValidity()
  await api('api_credentials',{client:auth.client,secret:auth.secret,rememberApi:auth.rememberApi})
  await preference({rememberApi:auth.rememberApi,hideApi:auth.hideApi});refresh();toast(t('已保存','Saved'))
  },'small'))+'</details>'
 }
-async function syncProfiles(upload=null,auto=false){
- if(!prefs.repo||state.s)return
- db.profiles=await api('sync',{repo:prefs.repo,upload})
- if(screen==='account'&&previousPage==='edit'&&!upload)previousPage='home'
- if(!auto||screen==='home')refresh()
- if(!auto)toast(upload?t('已上传','Uploaded'):t('已更新','Updated'))
+
+function repoDialog(profile){
+ const d=$('dialog'),v={repo:'',auto:false,...prefs.links?.[profile?.id]}
+ d.innerHTML='<h2>GitHub · '+E(profile?.name||t('导入赛事','Import tournament'))+'</h2>'+
+ field(v,'repo',t('私有仓库','Private repository'),'text','owner/repo · gh auth login')+
+ (profile?field(v,'auto',t('启动时更新此赛事','Refresh this tournament on launch'),'check'):'')+
+ '<footer>'+B(t('取消','Cancel'),()=>d.close())+B(profile?t('保存','Save'):t('导入','Import'),async()=>{
+ if(d.querySelector(':invalid'))return d.querySelector(':invalid').reportValidity()
+ if(profile)prefs.links=await api('bind_repo',{profile:profile.id,...v})
+ else{
+ db.profiles=await api('sync',{repo:v.repo})
+ prefs=await api('preferences')
+ }
+ d.close();refresh()
+ },'primary')+'</footer>'
+ d.showModal()
 }
-function githubForm(){
- const form={repo:prefs.repo||'',autoSync:!!prefs.autoSync}
- return '<details class="pref"><summary>GitHub · '+t('裁判共享','Shared tournaments')+'</summary>'+
- field(form,'repo',t('私有仓库','Private repository'),'text','owner/repo · GitHub CLI (gh auth login)')+
- row(field(form,'autoSync',t('启动时更新','Refresh on launch'),'check')+B(t('保存','Save'),async()=>{await preference({repo:form.repo.trim(),autoSync:form.autoSync});refresh();toast(t('已保存','Saved'))},'small'))+
- (prefs.repo&&!state.s?line(prefs.repo,B(t('更新赛事','Pull profiles'),()=>syncProfiles(),'small'))+
- db.profiles.filter(v=>!v.sample).map(v=>line(v.name,B(t('上传','Upload'),()=>modal(v.name,t('上传赛事规则、图池、赛程与名单至 ','Share rules, maps, schedule and roster with ')+prefs.repo+'?',()=>syncProfiles(v.id)),'small'))).join(''):'')+'</details>'
+function repoBar(){
+ if(!isSaved()||p.sample)return ''
+ const link=prefs.links?.[p.id]
+ if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'plain small')
+ return row(B(t('↻ 更新','↻ Update'),()=>syncEvent(p.id),'small')+
+ B(t('上传','Upload'),()=>modal(p.name,t('上传规则、图池、赛程和名单至 ','Upload rules, maps, schedule and rosters to ')+link.repo+'?',()=>syncEvent(p.id,true)),'small')+
+ B('GitHub / '+link.repo,()=>repoDialog(p),'plain small'),'gap')
 }
+async function syncEvent(profile,upload=false,auto=false){
+ const link=prefs.links?.[profile]
+ if(!link)return
+ if(!auto)await save(true)
+ db.profiles=await api('sync',{profile,upload,repo:link.repo})
+ if(!auto){
+ openP(db.profiles.find(x=>x.id===profile),7)
+ toast(upload?t('已上传','Uploaded'):t('已更新','Updated'))
+ }else if(screen==='home')refresh()
+}
+async function pullOnLaunch(){
+ for(const [id,v] of Object.entries(prefs.links||{}))if(v.auto&&db.profiles.some(x=>x.id===id)){
+ try{await syncEvent(id,false,true)}catch(e){toast(v.repo+' · '+e.message)}
+ }
+}
+
 
 

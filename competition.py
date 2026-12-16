@@ -176,6 +176,7 @@ class Qualifiers(Groups,Engine):
         s=self.s
         if not s.get("call"):return super().release()
         self.invalidate()
+        called=s.get("call_time",self.clock())
         for key in ("call","requests","call_time"):s.pop(key,None)
         if s.get("makeup") and any(j.get("exhausted") for j in self.group()):
             for j in self.group():j.pop("exhausted",None)
@@ -189,7 +190,11 @@ class Qualifiers(Groups,Engine):
             else:self.arm(max(2,s.get("held",0)))
         elif s["phase"]=="starting":self.arm(15)
         elif s["phase"]=="ready":
-            self.arm(s.get("held") or (self.c["solo_seconds"] if s["makeup"] else self.c["ready_seconds"]))
+            until=s.get("room_view",{}).get("until",0)
+            left=(until-self.clock()) if until else s.get("held",0)-(self.clock()-called)
+            self.arm(max(0,left))
+            s["ready_notice"]=s.get("attempt")
+            self.poll_at=self.clock()
         elif s["phase"]=="paused":
             s.update(phase=s.get("before","ready"))
             self.arm(s.get("left",0))
@@ -272,9 +277,10 @@ class Qualifiers(Groups,Engine):
         for uid in missing:
             if not s["makeup"] and uid not in s["visited"]:continue
             due,n=self.next_invite.get(uid,(0,0))
-            if now<due:continue
+            if now<max(due,s.get("invited_at",{}).get(str(uid),-1000)+30):continue
             self.send(invite(uid))
-            self.next_invite[uid]=(now+(10 if n==0 else 6 if n==1 else min(60,10*n)),n+1)
+            s.setdefault("invited_at",{})[str(uid)]=now
+            self.next_invite[uid]=(now+30,n+1)
             break
 
     def tick(self):
@@ -390,7 +396,7 @@ class Qualifiers(Groups,Engine):
                     and any(not v.get("ready") for v in rows.values())):
                 self.tell(None,s["key"]+" | Ready up","ready")
                 s["ready_notice"]=s["attempt"]
-        minimum=s.get("qual_min",self.c["size"])
+        minimum=max(1,len(self.active_players()))
         super().verify(a)
         s["qual_min"]=minimum
         if s["phase"]=="ready" and not s.get("call"):
@@ -415,7 +421,7 @@ class Qualifiers(Groups,Engine):
         if not ids or len(rows)>16 or not ids<=required:return False
         if self.s["makeup"]:return ids==required
         covered=ids|(self.excused()&required)
-        return short or (covered==required and len(covered)>=self.s.get("qual_min",self.c["size"]))
+        return short or covered==required
 
     def advance(self):
         super().advance()
@@ -521,6 +527,9 @@ class Qualifiers(Groups,Engine):
         job=next((j for j in s["queue"] if j["uid"]==uid and j["index"]==i),None)
         if not job or uid not in result.get("pending",[]):return False
         if s.get("makeup") and s["makeup"]["index"]==i and s["phase"]!="ready":return False
+        if result["key"].startswith("FM"):
+            self.call_ref("FM 补报缺少 Mod 记录，请核实 MP / Check late FM score")
+            return True
         from decimal import Decimal,ROUND_HALF_UP
         from players import factor_key
         original=self.c["teams"]["players"][self.teams["players"].index(uid)]

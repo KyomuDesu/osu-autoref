@@ -28,7 +28,7 @@ def encode(p):
 
 def digest(p):return hashlib.sha256(encode(clean(p))).hexdigest()
 
-def exchange(repo,profiles,base,upload=None):
+def exchange(repo,profiles,base,upload=None,profile=None):
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*",repo):raise ValueError("GitHub: owner/repo")
     path="repos/"+repo
     if api(path)["private"] is not True:raise ValueError("仅支持私有仓库 / Private repositories only")
@@ -42,6 +42,10 @@ def exchange(repo,profiles,base,upload=None):
         for p in data["profiles"]:
             if not isinstance(p["id"],str) or not p["id"] or p["id"] in remote or not p["stages"] or not isinstance(p["name"],str):raise ValueError("Invalid profile")
             remote[p["id"]]=clean(p)
+    target=profile or upload
+    if len(remote)>1 or (target and remote and target not in remote):
+        raise ValueError("仓库属于其他赛事，请使用独立仓库 / Repository belongs to another tournament")
+    if not upload and not remote:raise ValueError("仓库内没有赛事 / No tournament found")
     local={p["id"]:p for p in profiles}
     revisions=dict(base)
     if upload:

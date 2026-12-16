@@ -138,6 +138,9 @@ class Qualifier:
         check(isinstance(missed,list) and len(missed)==count-n,"请核对缺席记录 / Check absences")
         roster={v["key"]:v for v in self.roster_view()}
         check(all(isinstance(row,list) and all(k in roster for k in row) for row in missed),"名单已变化 / Roster changed")
+        if count==n and s.get("before")=="ready" and s.get("key") and not s.get("needs_sync"):
+            self.record(["progress confirmed",count])
+            return
         self.cancel_short()
         for i in range(n,count):
             key=keys[i%len(keys)]

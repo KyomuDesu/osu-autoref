@@ -41,7 +41,7 @@ def configure(p,j,auth=None,preview=False,progress=None):
     o={**DEFAULT,**g["opt"]}
     o["roll_seconds"]=45
     o.update(personal=False,global_pick=False,grace=0,tb_pause=False,allow_skip=False,fm_quota=not q)
-    o["fm_min"]=min(n,max(2,min(o.get("fm_min",2),n-1)))
+    o["fm_min"]=min(n,max(2,min(o.get("fm_min",2),n)))
     if q:
         g.update(makeups=True,late="ref")
         o["pause_count"]=o.get("qual_pause_count",g["opt"].get("pause_count",1))
@@ -54,6 +54,7 @@ def configure(p,j,auth=None,preview=False,progress=None):
     if q:
         check(g["room"] in build_rooms(g["groups"],g["extra"]),"请选择房间 / Select lobby")
         teams={"players":parse_list(g["rosters"].get(g["room"],""),explicit=True)}
+        n=max(1,len(teams["players"]))
         room=title(ab,g["room"])
         labels={}
     else:
@@ -77,6 +78,8 @@ def configure(p,j,auth=None,preview=False,progress=None):
            draft=expand(g["actions"],g["pattern"],g.get("protectPattern")),bo=1+2*g["actions"].count("pick"),order=g["order"],
            roll_policy=g.get("roll_policy","split"),protect_first=g["protect"],pick_first=g["pick"],ban_first=g["ban"],reverse_roll=g["reverse"],
            ready_seconds=g["ready"],draft_seconds=g["draft"])
+    c.update(tb_weight=bool(g.get("tbWeight")),qual_fm=bool(stage.get("qualFM")))
+    if o.get("ezhd_two") and not o.get("allow_ez"):o["ezhd_two"]=False
     if q: c["walkins"]=bool(g.get("walkins"))
     check(not q or (g["passes"]>=1 and min(g["clear"],g["solo"])>0),"检查补图时限 / Check make-up times")
     for f in [*(v for v in g["factors"].values() if v),o["fm_ez"] or "1",o["tb_ez"] or "1"]:
@@ -284,6 +287,8 @@ class Desk(QualDesk,Simulation):
                     self.link.start_sent=False
                     self.link.abort_sent=False
                 if m.rstrip("!.")=="The match has started": self.history=[]
+            if not r.q and s.get("manual") and m.rstrip("!.") in ("The match has started","The match has finished") and s.get("review_seq") and s.get("before") in ("ready","draft","done"):
+                s["pending_review_change"]=True
             observed=observe(r,m)
             if observed=="external":return
             if observed=="closed":
@@ -386,22 +391,42 @@ class Desk(QualDesk,Simulation):
         view=s.get("room_view",{})
         roster=r.roster_view()
         names={v["uid"]:v["name"] for v in roster}
-        return dict(privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=s.get("qual_min",r.c["size"]),capacity=16 if r.q else r.c["size"],undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
+        from reconcile import revision
+        return dict(reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16 if r.q else r.c["size"],undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
                     left=round(r.remaining()),legal=r.legal() if s["phase"]=="draft" or (s.get("manual") and s["phase"]=="paused" and s.get("before")=="draft") else [],q=r.q,bo=r.c["bo"],key=self.key)
+
+    def detach_finished(self):
+        if self.ref and (self.ref.s.get("closed") or (not self.online and self.ref.s.get("error"))):
+            self._do("disconnect",{})
 
     def sync(self,d):
         from syncdata import exchange
         def load_file(name,default):
             return read(DATA/name) if (DATA/name).exists() else default
+        key=d.get("profile")
         repo=d["repo"].strip().lower()
         with self.sync_lock:
             with self.lock:
-                check(not self.ref,"请先退出房间 / Leave the room first")
+                self.detach_finished()
+                check(not self.ref,"比赛期间不可同步 / Sync after the match")
+                links=load_file("preferences.json",{}).get("links",{})
+                if key:
+                    check(links.get(key,{}).get("repo")==repo,"请先绑定此赛事仓库 / Bind repository first")
+                else:check(not d.get("upload"),"Select a tournament")
                 old=load_file("profiles.json",[])
                 meta=load_file("sync-state.json",{})
-            items,meta[repo]=exchange(repo,old,meta.get(repo,{}),d.get("upload"))
+            if key:check(any(v["id"]==key for v in old),"请先保存赛事 / Save first")
+            items,meta[repo]=exchange(repo,old,meta.get(repo,{}),key if d.get("upload") else None,key)
+            if not key:
+                key=next(iter(set(i["id"] for i in items)-set(i["id"] for i in old)),None)
+                check(key,"该赛事已经存在，请在赛事内更新 / Already imported")
             with self.lock:
                 check(not self.ref and old==load_file("profiles.json",[]),"本地有更新，请重试 / Local data changed")
+                prefs=load_file("preferences.json",{})
+                check(prefs.get("links",{})==links,"配置已变化 / Settings changed")
+                if key not in links:
+                    prefs.setdefault("links",{})[key]={"repo":repo,"auto":False}
+                    dump("preferences.json",prefs)
                 if items!=old:
                     dump("profiles-before-sync.json",old)
                     dump("profiles.json",items)
@@ -409,7 +434,7 @@ class Desk(QualDesk,Simulation):
                 return items
 
     def dispatch(self,op,d):
-        if op=="sync":
+        if op=="sync" and "repo" in d:
             try:return dict(ok=True,data=self.sync(d))
             except Exception as e:return dict(ok=False,error=str(e))
         with self.lock:
@@ -436,6 +461,18 @@ class Desk(QualDesk,Simulation):
             try:pair=vault.read(target)
             except Exception:pair=None
             return dict(client=pair[0],secret=pair[1]) if pair else {}
+        if op=="bind_repo":
+            key=d["profile"]
+            repo=d["repo"].strip().lower()
+            check(not repo or re.fullmatch(r"[a-z0-9-]+/[a-z0-9_][a-z0-9_.-]*",repo),"owner/repo")
+            path=DATA/"preferences.json"
+            prefs=read(path) if path.exists() else {}
+            links=prefs.setdefault("links",{})
+            check(not any(k!=key and v["repo"]==repo for k,v in links.items()),"仓库已绑定其他赛事 / Repository already linked")
+            if repo:links[key]=dict(repo=repo,auto=bool(d.get("auto")))
+            else:links.pop(key,None)
+            dump(path.name,prefs)
+            return links
         if op=="preferences":
             path=DATA/"preferences.json"
             prefs=read(path) if path.exists() else {}
@@ -498,6 +535,8 @@ class Desk(QualDesk,Simulation):
                     games.append([f.stem,old["s"]["channel"],old["c"]["room"]])
             return dict(account=self.login[0] if self.login else "",played=played,results=results,profiles=read(profiles) if profiles.exists() else [],nick=pair[0] if pair else "",games=games,
                         zones=list(ZONES),tz=default_zone(),opt=DEFAULT,state=self._state())
+        if op in ("delete_profile","live","restore","demo","login","logout"):
+            self.detach_finished()
         if op=="delete_profile":
             key=d["id"]
             if self.ref and self.ref.c.get("game_ref",{}).get("profile")==key:
@@ -509,6 +548,7 @@ class Desk(QualDesk,Simulation):
             original=next(item for item in profiles if item.get("id")==key)
             check(d.get("name") and d["name"]==original.get("name"),"赛事名称不匹配 / Tournament name mismatch")
             dump("profiles.json",remaining)
+            self._do("bind_repo",dict(profile=key,repo=""))
             return remaining
         if op=="save":
             if (DATA/"profiles.json").exists() and not (DATA/"profiles-before-beta8.json").exists():
@@ -537,6 +577,7 @@ class Desk(QualDesk,Simulation):
             return [c["room"],*info]
         if op in ("demo","live","restore"): self._start(d,op)
         if op=="disconnect":
+            if not self.ref:return
             self._save()
             check(not self.ref.s.get("storage"),"请先保存记录 / Retry saving before disconnect")
             if self.link:
@@ -567,6 +608,14 @@ class Desk(QualDesk,Simulation):
             check(s.get("manual"),"控房指令请先人工接管 / Take over before sending commands")
             d={**d,"m":m}
         if isinstance(r,Qualifiers) and self.q_action(op,d):
+            self._save()
+            return self._state()
+        if op in ("review_preview","review_apply"):
+            import reconcile
+            if op=="review_preview":return reconcile.plan(r,d)[1]
+            reconcile.apply(r,d)
+            s.pop("pending_review_change",None)
+            self.history=[]
             self._save()
             return self._state()
         if op=="order_entry":
@@ -629,6 +678,9 @@ class Desk(QualDesk,Simulation):
             on=d.get("on",not s.get("manual"))
             check(type(on)==bool,"Invalid mode")
             if bool(s.get("manual"))==on: return self._state()
+            if not on:
+                check(not s.get("pending_review_change"),"请重新校对 / Verify progress")
+                check(s.get("room_view",{}).get("status") not in ("playing","starting") or s["phase"] in ("playing","starting"),"请等待当前比赛结束 / Wait for the current game")
             if self.link:
                 check(on or self.link.manual.empty(),"请等待指令发出 / Wait for pending commands")
                 self.link.hold=on
@@ -646,7 +698,7 @@ class Desk(QualDesk,Simulation):
                     s.update(phase="ready",forced=False)
                     r.arm(0)
             r.manual(on)
-            if r.q and not on and self.link and not s.get("closed") and s["phase"] in ("ready","lobby"):
+            if not on and self.link and not s.get("closed") and s["phase"] in ("ready","lobby") and not r.snapshot:
                 r.inspect("begin" if s["phase"]=="lobby" else "start")
             if r.q and on and self.link and (s.get("needs_sync") or self.oauth.get("client")):self.start_scan(d.get("auth"))
         elif op=="send":
@@ -725,7 +777,7 @@ if __name__=="__main__":
     desk=Desk()
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.0",html=page(),js_api=Bridge(),width=1230,height=830,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.1",html=page(),js_api=Bridge(),width=1230,height=830,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

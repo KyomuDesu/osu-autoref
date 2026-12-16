@@ -98,8 +98,8 @@ class Draft(unittest.TestCase):
 
     def test_ezhd(self):
         v=self.v
-        v.s.update(key="NM1",lineup={"a":dict(uid=101,ez=True,metadata="Easy, Hidden")},scores={"a":100})
-        v.r.c.update(ezhd="1.7",map_ezhd={v.r.pool["NM1"]:"1.95"})
+        v.s.update(key="FM1",lineup={"a":dict(uid=101,ez=True,metadata="Easy, Hidden")},scores={"a":100})
+        v.r.c.update(ezhd="1.7",map_ezhd={v.r.pool["FM1"]:"1.95"})
         self.assertEqual(v.r.score_details()[0]["red"],195)
 
 

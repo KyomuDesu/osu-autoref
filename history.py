@@ -59,7 +59,7 @@ def proposal(r,data):
         code=next((k for k,v in r.pool.items() if v==beat),None)
         check(code,"MP 中有图池外谱面，请人工校准")
         mods={v if isinstance(v,str) else v["acronym"] for v in g.get("mods",[])}-{"NF","NM"}
-        check(mods==({code[:2]}-{"NM"}),"MP Mod 与图池不符")
+        check((not mods or mods=={"FM"}) if code.startswith("FM") else mods==({code[:2]}-{"NM"}),"MP Mod 与图池不符")
         rows=[]
         for item in g["scores"]:
             uid=item["user_id"]
@@ -72,8 +72,17 @@ def proposal(r,data):
             check(type(raw)==int and raw>=0,"MP 分数缺失")
             original=team["players"][roster.index(uid)]
             factor=str(r.c["multipliers"].get(factor_key(original),1))
+            easy=False
+            if code.startswith("FM"):
+                check("mods" in item,"FM Mod 记录缺失，请裁判核对")
+                active={m if isinstance(m,str) else m["acronym"] for m in item["mods"]}-{"NF","NM"}
+                check(active<={"HD","EZ","HR"} and not {"HR","EZ"}<=active and ("EZ" not in active or r.opt["allow_ez"]),"FM Mod 冲突，请裁判核对")
+                easy="EZ" in active
+                if easy:
+                    kind="ezhd" if "HD" in active and r.c.get("ezhd") else "ez"
+                    factor=str(Decimal(factor)*Decimal(str(r.c.get("map_"+kind,{}).get(beat) or r.c[kind])))
             value=int((Decimal(raw)*Decimal(factor)).to_integral_value(rounding=ROUND_HALF_UP))
-            rows.append(dict(name=users.get(uid,str(uid)),uid=uid,raw=raw,factor=factor,value=value,team="players",ez=False,game_id=g["id"]))
+            rows.append(dict(name=users.get(uid,str(uid)),uid=uid,raw=raw,factor=factor,value=value,team="players",ez=easy,game_id=g["id"]))
         if len(results)<len(order):
             check(code==order[len(results)],"MP 图序不符，可能有重赛，请校准")
             results.append(dict(key=code,id=beat,players=rows,game_id=g["id"],pending=[],totals={"players":sum(v["value"] for v in rows)}))
@@ -108,8 +117,11 @@ def apply(r,plan):
     r.c["teams"]=plan["team"]
     r.teams=resolve(r.c["teams"],r.bound)
     r.display.update({str(k):v for k,v in plan["users"].items()})
+    same=not s.get("needs_sync") and s.get("before")=="ready" and s.get("key") and len(s["results"])==len(plan["results"])
+    previous=(s.get("key"),s.get("left",0))
     s.update(results=plan["results"],queue=plan["queue"],phase="paused",before="lobby",aligned=bool(plan["results"]),
              key=None,makeup=None,makeup_stage=None,lineup={},scores={},arrivals={},incident=[],left=0,deadline=0,reason="",close_ok=False)
+    if same:s.update(key=previous[0],left=previous[1],aligned=False,before="ready")
     for k in ("call","finish_wait","reload_map","conflict","lineup_change","aborted","summary_sent","requests"):s.pop(k,None)
     for result in s["results"]:r.remember_visits(result["players"])
     r.record(["history accepted",len(s["results"]),len(s["queue"])])
