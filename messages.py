@@ -1,0 +1,167 @@
+import re
+ZH={
+"Check lineup and colour: players":"上场人数与名单不符，请裁判核对。",
+"Paused by referee.":"裁判已暂停比赛。",
+"Paused by both teams.":"经双方同意，比赛暂停。",
+
+"Use !ref for referee help.":"如需裁判协助，请输入 !ref。",
+"Need a break? Type !timeout. Use !ref for referee help.":"申请暂停请输入 !timeout，呼叫裁判请输入 !ref。",
+"Referee called. Automation on hold. Finish any active play.":"已通知裁判。本局如已开始，请继续比赛。",
+"Resumed.":"比赛继续。",
+"Timeout unavailable.":"当前无法再申请暂停。",
+"Timeouts do not extend check-in. Use !ref for assistance.":"暂停不延长签到时间。如需裁判协助，请输入 !ref。",
+"Other captain: !timeout to agree":"请另一方队长发送 !timeout 确认。",
+"Captains, use !roll once each (default 100).":"请双方队长输入 !roll 决定顺序。",
+"Tie. Both captains !roll again.":"双方点数相同，请两位队长重新输入 !roll。",
+"Wait for pick order first.":"请先确定选图顺序。",
+"Qualifiers complete. Thank you!":"资格赛结束，辛苦大家了！",
+"Waiting for full roster and Ready. Use !timeout for a break or !ref for help.":"请尚未入场的选手尽快入场并准备。",
+"Time. Please ready up.":"准备时间已到，请各位选手准备。",
+"Time. Checking roster.":"准备时间已到，正在核对上场名单。",
+"Waiting for the correct lineup to ready up.":"请各位上场选手就位并准备。",
+"Check beatmap, mods and ScoreV2. Ref: reload settings.":"请裁判核对谱面、Mod 和计分方式。",
+"Disconnect recorded. Please finish this map. Missing scores will be checked after play.":"有选手掉线，请其余选手继续比赛。赛后将核对成绩。",
+"Disconnect recorded. Keep score evidence.":"有选手掉线，请保留本局成绩截图。",
+"Make-up time expired. Waiting for the referee. Nobody will be kicked.":"补图准备时间已到，请等待裁判处理。",
+"EZ not allowed. Please change mods.":"本场禁用 EZ，请更换 Mod。",
+"An absent player is in the room. Please contact the referee.":"房间内有未列入本场名单的选手，请裁判核对。",
+}
+def translate(m,r):
+    if m.startswith("red:") or m.startswith("blue:"):
+        for t in ("red","blue"): m=m.replace(t+":",r.label(t)+":")
+    if r.c["lang"]!="zh": return m
+    if m in ZH: return ZH[m]
+    for pat,rep in [
+      (r"(.+) \| Ready up!",r"\1｜请各位选手准备。"),
+      (r"(.+): pick first / pick second\. (.+): ban first / ban second\.",r"\1 先决定选图顺序，\2 再决定禁图顺序。请输入 first 或 second。"),
+      (r"(.+): ban first / ban second",r"\1 请选择禁图顺序，请输入 first 或 second。"),
+      (r"Paused by referee for (\d+)s\.",r"裁判已暂停比赛，暂停时间为 \1 秒。"),
+      (r"Paused by (.+?) for (\d+)s\.",r"\1 已申请暂停，暂停时间为 \2 秒。"),
+      (r"Paused by (.+)\.",r"\1 已暂停比赛。"),
+      (r"Time! (\d+)s grace\.",r"时间到，另有 \1 秒宽限。"),
+      (r"DC: !rematch within (\d+)s",r"掉线方可在 \1 秒内发 !rematch 申请重赛。"),
+      (r"Referee review: .*",r"需要裁判核实，请稍候。"),
+      (r"(.+) make-up after the pool: (.+)\. Other scores are locked\.",r"\2 将在常规图结束后补打 \1，其他成绩已锁定。"),
+      (r"Make-up: (.+) on (.+)\. Everyone else, please leave within (\d+)s\.",r"\1 补打 \2，请其余选手在 \3 秒内退出房间。"),
+      (r"(.+), please join and ready up for (.+) within (\d+)s\.",r"\1 请在 \3 秒内进入房间，准备补打 \2。"),
+      (r"Make-up recorded: (.+) on (.+)\.",r"\1 的 \2 补图成绩已记录。"),
+      (r"(.+): (\d+) minutes late. Please join now\.",r"\1 已迟到 \2 分钟，请尽快入房。"),
+      (r"Scheduled start reached. Still waiting for: (.*)",r"已到开赛时间，请以下选手或队伍尽快入场：\1。"),
+      (r"(.+) loses one ban for being (\d+) minutes late\.",r"\1 迟到 \2 分钟，扣一次禁图。"),
+      (r"(.+) skips this ban due to late arrival\.",r"\1 迟到，本次禁图跳过。"),
+      (r"Check lineup and colour: (.+)",r"请核对 \1 的上场名单和队色。"),
+      (r".* \| Replay (.+)",r"本局将重新进行，谱面为 \1。")]:
+        if re.fullmatch(pat,m): return re.sub(pat,rep,m)
+    if m.startswith("Start: "):
+        for a,b in zip(["Start: ","warning","loss of one ban","forfeit","mark absent","referee review"],["开赛 ","提醒","扣一次禁图","判负","记缺席","呼叫裁判"]): m=m.replace(a,b)
+    return m.replace(" · Protect · "," · 保图 · ").replace(" · Ban · "," · 禁图 · ").replace(" · Pick · "," · 选图 · ")
+
+
+
+def public_text(m,r):
+    """The room language affects announcements. Short calls stay in English."""
+    if m.startswith("[AutoRef] "):return m
+    if m.startswith("Referee review:"):m="Referee review requested."
+    elif " | Replay " in m:m="Replay: "+m.split(" | Replay ")[-1]
+    elif m=="Use !ref for referee help.":return ""
+    elif m=="Paused by system.":m="Match paused."
+    elif m=="Time expired. Referee, please check.":m="Time expired."
+    elif m=="Disconnect recorded. Keep score evidence.":m="有选手掉线，请保留本局成绩截图。" if r.c["lang"]=="zh" else "A player disconnected. Please take a screenshot of your score."
+    elif m=="Check beatmap, mods and ScoreV2. Ref: reload settings.":m="请裁判核对谱面、Mod 和计分方式。" if r.c["lang"]=="zh" else "Referee, please check the map, mods and scoring mode."
+    elif " · Skip " in m:m=m.rsplit(" · Skip ",1)[0]+" | "+m.rsplit(" · Skip ",1)[1].title()+" skipped."
+    elif m=="Referee called. Automation on hold. Finish any active play.":
+        m="已请求裁判协助。如本局已开始，请继续比赛。" if r.c["lang"]=="zh" else "A referee has been notified. If the map has started, please finish it."
+    elif m=="Need a break? Type !timeout. Use !ref for referee help.":m="!timeout · !ref"
+    elif m=="Captains, use !roll once each (default 100).":m="Captains, please use !roll."
+    elif m=="Tie. Both captains !roll again.":m="It's a tie. Please use !roll again."
+    elif m=="Waiting for the correct lineup to ready up.":return ""
+    elif m.startswith("Check lineup and colour: "):m=r.label(m.split(": ")[1])+" | Please check your lineup and team colours."
+    elif m.startswith("Paused by referee."):m="Referee pause."
+    elif m.startswith("DC: !rematch within"):pass
+    elif m.startswith("Start: "):
+        if r.c["lang"]=="zh":
+            for a,b in [("Start: ","开赛时间："),("loss of one ban and one protect","各扣一次 Ban 和 Protect"),("loss of one protect","扣一次 Protect"),("loss of one ban","扣一次 Ban"),("warning","警告"),("forfeit","判负"),("referee review","裁判介入")]:m=m.replace(a,b)
+    elif m.startswith(("Scheduled start reached.", "Timeouts do not", "Referee called.","Check beatmap,", "Disconnect recorded.","Time expired.")) or "minutes late. Please join" in m:
+        m=translate(m,r)
+    elif " · Pick · " in m:return ""
+    elif " | Ready up!" in m:m=m.rstrip("!")
+    return "[AutoRef] "+m
+
+def order_prompt(name,action):
+    title=action.title()
+    return f"{name} | {title} order（{title} 顺序）: first / second"
+
+def bp_intro(r):
+    """Describe the same action sequence and rights that the engine executes."""
+    c=r.c
+    zh=c.get("lang")=="zh"
+    draft=c["draft"].split()
+    actions={token[:-1] for token in draft}
+    ban="ban" in actions
+    policy=c.get("roll_policy","split")
+    high,low=("高点","低点") if zh else ("The higher roll","The lower roll")
+    if c.get("reverse_roll"):high,low=low,high
+    if c["order"]=="fixed":
+        pick=r.label(c.get("pick_first","red"))
+        other=r.label(c.get("ban_first","red"))
+        rule=(f"{pick} 先 Pick" if zh else f"{pick} picks first")
+        if ban:rule+=f"，{other} 先 Ban" if zh else f", and {other} bans first"
+    elif c["order"]=="high":
+        other=high if policy=="both" else low
+        rule=f"{high}先 Pick" if zh else f"{high} picks first"
+        if ban:rule+=f"，{other}先 Ban" if zh else f", and {other.lower()} bans first"
+    elif policy=="ref":
+        rule="Roll 后由裁判录入先手" if zh else "The referee will confirm the order after both rolls."
+    elif not ban:
+        rule=f"{high}决定 Pick 顺序" if zh else f"{high} sets the Pick order"
+    elif policy=="choose":
+        rule="高点先选 Pick 顺序或 Ban 顺序，另一方决定剩下的一项" if zh else "The roll winner chooses which order to set, Pick or Ban. The other team sets the remaining order."
+    elif policy=="both":
+        rule=f"{high}先决定 Pick 顺序，再决定 Ban 顺序" if zh else f"{high} sets the Pick order, then the Ban order."
+    else:
+        rule=f"{high}先决定 Pick 顺序，{low}再决定 Ban 顺序" if zh else f"{high} sets the Pick order first. {low} then sets the Ban order."
+    if "protect" in actions:
+        src=c.get("protect_first","pick")
+        if src=="private":rule+="。Protect 请私发裁判" if zh else " | Please send protects privately to the referee."
+        elif src=="ban" and not ban:
+            src=other if c["order"] in ("fixed","high") else high if policy=="both" else low
+            rule+=f"。{src}先 Protect" if zh else f" | {src} protects first"
+        elif src in ("pick","ban"):
+            rule+=f"。Protect 由先 {src.title()} 的一方开始" if zh else f" | The team that {src}s first also protects first"
+        else:
+            rule+=f"。{r.label(src)} 先 Protect" if zh else f" | {r.label(src)} protects first"
+    yield "BP Rules | "+rule
+    sequences={}
+    for token in draft:
+        action=token[:-1]
+        if action=="protect" and c.get("protect_first")=="private":continue
+        if action in ("protect","ban"):
+            sequences[action]=sequences.get(action,"")+token[-1]
+    if sequences:
+        yield " · ".join(f"{action.title()} {seq}" for action,seq in sequences.items())
+    limits=[]
+    for action,key,nmkey in (("ban","ban_limit","nm_ban"),("pick","pick_limit","nm_limit")):
+        limit,nm=r.opt[key],r.opt[nmkey]
+        if action not in actions or not (limit or nm):continue
+        verb=("累计" if action=="ban" else "连续") if zh else ("total" if action=="ban" else "in a row")
+        count=str(limit) if limit else ("不限" if zh else "unlimited")
+        text=f"{action.title()} {verb} {count}" if zh else f"{action.title()} {count} {verb}"
+        if nm!=limit:
+            text+=" (NM "+(str(nm) if nm else ("不限" if zh else "exempt"))+")"
+        limits.append(text)
+    if limits:yield ("每队同 Mod 上限 | " if zh else "Per team and mod | ")+" · ".join(limits)
+
+def draft_rejection(r,code,options):
+    action=r.s["action"]
+    if r.c.get("lang")=="zh":
+        text=f"当前无法 {action.title()} {code}。"
+        if options:text+=f"可以 {action.title()} 的谱面："+" ".join(options)
+    else:
+        text=f"You can't {action} {code} right now."
+        if options:text+=" Please choose from: "+" ".join(options)
+    return text
+
+def draft_transfer(r,previous):
+    action=r.s["action"].title()
+    before,after=r.label(previous),r.label(r.s["turn"])
+    return f"由于 {before} 超时，本次 {action} 改由 {after} 完成。"

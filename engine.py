@@ -1,0 +1,902 @@
+import re
+import secrets
+import time
+from schedule import Scheduled,room_summary
+from makeup import Makeups
+from qualifier import Qualifier
+from players import resolve
+from referee import check, Ref, OTHER, norm, side, verb, side as team_name
+
+DEFAULT = dict(roll_seconds=45, protect_seconds=90, protect_expire="skip", reminder=300, per_game=1, personal=False, allow_skip=False, pick_limit=0, nm_limit=0, ban_limit=0, nm_ban=0, global_pick=False,
+               protect_group=False, pick_expire="random", ban_expire="skip", force=False,
+               pause_count=2, pause_seconds=120, tb_seconds=180, abort_seconds=30,
+               auto_abort=False, abort_count=1, settle_seconds=10, rematch_count=1,
+               auto_begin=True, fm_quota=False, allow_ez=True, tb_ez="", fm_ez="",
+               grace=0, percentage=0, tb_pause=False, ban_seconds=90, tech_seconds=120)
+
+def fm_valid(members,opt):
+    hd=hr=False
+    modded=0
+    for row in members:
+        mods=set(re.findall(r"[a-z]+",row.get("metadata","").lower()))
+        hidden=bool(mods & {"hidden","hd","hdhr","ezhd","hdez"})
+        hard=bool(mods & {"hardrock","hr","hdhr"})
+        easy=row.get("ez") or bool(mods & {"easy","ez","ezhd","hdez"})
+        if easy and not opt.get("allow_ez",True): return False
+        if hidden or hard or easy: modded+=1
+        if hard:
+            hr |= not hidden or opt.get("combo_as_hr",True)
+        elif easy:
+            hd |= opt.get("ez_as_hd",False)
+        elif hidden: hd=True
+    size=opt.get("fm_size",len(members))
+    if len(members)!=size: return False
+    if size==1: return modded==1
+    return hd and hr and modded>=opt.get("fm_min",2)
+
+class Engine(Qualifier,Makeups,Scheduled,Ref):
+    def __init__(self,config,send,state=None,clock=time.time):
+        super().__init__(config,send,state)
+        self.clock=clock
+        self.opt={**DEFAULT,**config.get("options",{})}
+        self.s.setdefault("audit",[])
+        self.s.setdefault("counts",{})
+        self.s.setdefault("aliases",{})
+        self.names.update(self.s["aliases"])
+        self.s.setdefault("next_check",0)
+        self.waiting=False
+        self.preview=False
+        self.poll_at=self.clock()+9
+        self.notice=self.clock()
+        self.deferred=None
+        self.s.setdefault("protected",[])
+        self.last_notice=None
+        self.last_query=0
+        self.pending_calls={}
+        self.alert=lambda who:None
+        self.init_schedule()
+        self.init_makeups()
+        self.force_until=0
+        self.force_ids=None
+        if self.q:self.s.setdefault("walkins",bool(config.get("walkins")))
+
+    def begin(self):
+        if self.s["phase"]!="lobby": return
+        if self.scheduled() and self.clock()<self.plan["start"]:
+            return
+        if not self.q and not self.s.get("bp_sent"):
+            from messages import bp_intro
+            self.s["bp_sent"]=True
+            if self.plan:self.send(room_summary(self.plan))
+            for line in self.c.get("rules",[]):self.send(line)
+            for line in bp_intro(self):self.send(line)
+        self.poll_at=self.clock()+90
+        super().begin()
+        if self.s["phase"]=="roll": self.arm(self.opt["roll_seconds"])
+
+    def rolled(self,name,number):
+        super().rolled(name,number)
+        if self.s["phase"]=="choice": self.arm(0)
+        elif self.s["phase"]=="roll" and not self.s["rolls"]: self.arm(self.opt["roll_seconds"])
+
+    def auto_roll(self):
+        s=self.s
+        for t in OTHER:
+            if t in s["rolls"]: continue
+            nick=next((n for n in self.names if self.captain(n)==t),None)
+            if not nick:
+                self.call_ref("Captain unavailable")
+                return
+            score=1+secrets.randbelow(100)
+            self.record(["auto_roll",t,score])
+            self.send("Auto Roll"+f" · {self.label(t)} · {score}")
+            self.pending.add(t)
+            self.rolled(nick,score)
+
+
+    def call_ref(self,who):
+        s=self.s
+        if s.get("call") or s["phase"]=="done":
+            return
+        s["call"]=who
+        self.record(["ref request",who,s["phase"]])
+        if s["phase"]=="starting":
+            s.update(phase="ready",forced=False)
+            self.arm(0)
+        if s["phase"] in ("ready","draft","paused","lobby"):
+            self.send("!mp aborttimer")
+        if s["phase"]=="paused":
+            s["paused_by"]="ref"
+            self.arm(0)
+        else:
+            self.pause("ref",0)
+        if s.get("slots")!=[]:self.send("Referee called. Automation on hold. Finish any active play.")
+        self.alert(who)
+
+    def release(self):
+        self.s.pop("call",None)
+        self.resume()
+
+    def manual(self,on):
+        s=self.s
+        if bool(s.get("manual"))==on:
+            return
+        s["manual"]=on
+        self.record(["manual",on,s["phase"]])
+        self.snapshot=self.deferred=None
+        self.cancel_short()
+        self.pending_calls.clear()
+        self.pending.clear()
+        if on:
+            # Leave the server timer alone, including a queued match start.
+            s.pop("timer_pending",None)
+            s.pop("timer_sent",None)
+            if s["phase"] in ("ready","draft","lobby","roll","choice","settle"):
+                s.update(before=s["phase"],phase="paused",paused_by="ref",left=self.remaining())
+            elif s["phase"]=="paused":
+                s["paused_by"]="ref"
+            self.arm(0)
+        else:
+            s.pop("call",None)
+            if self.q and s.pop("aligned",False):
+                s["phase"]="lobby"
+                self.advance()
+                return
+            if s["phase"]=="paused":
+                s.update(phase=s["before"],tb_votes=[])
+                if s.pop("rewound",False) and s["phase"]=="draft":
+                    self.prompt()
+                elif s["phase"]=="ready" and s.get("reload_map"):
+                    s.pop("reload_map")
+                    self.select(s["key"])
+                else:
+                    left=s.get("left",0)
+                    if s["phase"]=="settle": left=max(1,left)
+                    if s["phase"] in ("draft","ready"):
+                        remaining=s.get("room_view",{}).get("until",0)-self.clock()
+                        if remaining>0: left=remaining
+                        elif left: self.send("!mp timer "+str(max(1,round(left))))
+                    self.arm(left)
+            elif s["phase"] in ("starting","aborting"):
+                self.arm(15)
+            self.poll_at=self.clock()+1
+
+    def short_start(self):
+        s=self.s
+        check(self.q and not s.get("manual") and not s.get("makeup") and not s.get("closed"),"仅限资格赛常规图 / Qualifiers only")
+        check(not s.get("call") and s["phase"] in ("lobby","ready"),"请先恢复比赛 / Resume the match first")
+        check(not self.scheduled() or self.clock()>=self.plan["start"],"尚未到开赛时间 / Before scheduled start")
+        check(self.force_until<=self.clock(),"正在核对到场选手 / Checking players")
+        self.force_until=self.clock()+20
+        self.force_ids=None
+        self.record(["short start requested",s["phase"]])
+        s.setdefault("room_view",{}).pop("failure",None)
+        self.inspect("short")
+
+    def cancel_short(self,reason=""):
+        self.force_until=0
+        self.force_ids=None
+        if self.deferred=="short":self.deferred=None
+        if reason:
+            self.s.setdefault("room_view",{})["failure"]=reason
+            self.record(["short start cancelled",reason])
+
+    def admit_walkins(self,rows):
+        s=self.s
+        if not self.q or not s.get("walkins") or s.get("makeup") or s.get("manual") or s.get("call") or s["phase"] not in ("lobby","ready","playing","settle","starting"):
+            return
+        known=set(self.teams["players"])
+        if len(rows)>16 or len({v["uid"] for v in rows.values()})!=len(rows):return
+        for name,v in rows.items():
+            uid=v["uid"]
+            if uid not in known and uid not in s.get("absent",[]):
+                self.c["teams"]["players"].append(uid)
+                self.teams["players"].append(uid)
+                self.record(["walkin",uid,v.get("display",name),len(s["results"])])
+
+    def qual_expiry(self):
+        s=self.s
+        policy=self.c.get("late","ask")
+        if policy=="auto" and not s.get("extended"):
+            s["extended"]=True
+            self.pause("extension",self.opt["pause_seconds"])
+        elif policy=="ref":
+            self.call_ref("资格赛超时")
+        else:
+            self.send("Waiting for full roster and Ready. Use !timeout for a break or !ref for help.")
+
+    def inspect(self,purpose):
+        if not self.preview and (self.snapshot and self.clock()-self.last_query<25 or purpose=='sync' and self.last_query and self.clock()-self.last_query<6):
+            if not self.snapshot or self.snapshot["purpose"]!=purpose or purpose=="begin" and self.scheduled(): self.deferred=purpose
+            return
+        self.last_query=self.clock()
+        self.deferred=None
+        super().inspect(purpose)
+
+    def record(self,event):
+        self.s["audit"].append([round(self.clock(),3),event])
+
+    def legal(self):
+        s=self.s
+        action,t=s["action"],s["turn"]
+        history=[k[:2] for side,act,k in s["log"] if act==action and k and
+                 side==t]
+        pool=[k for k in self.pool if k!="TB" and k not in s["used"]]
+        out=[]
+        for k in pool:
+            g=k[:2]
+            if action!="pick" and k in s["protected"]:
+                continue
+            if action=="ban":
+                n=self.opt["nm_ban" if g=="NM" else "ban_limit"]
+                if n and history.count(g)>=n:
+                    continue
+                if self.opt["protect_group"] and sum(x.startswith(g) for x in pool)==1:
+                    continue
+            elif action=="pick":
+                n=self.opt["nm_limit" if g=="NM" else "pick_limit"]
+                if n and history[-n:]==[g]*n:
+                    continue
+            out.append(k)
+        return out
+
+    def arm(self,secs):
+        self.s["deadline"]=self.clock()+secs if secs else 0
+
+    def timer(self,key):
+        s=self.s
+        if key=="ready_seconds" and s.get("makeup"):
+            self.clear_room()
+            return
+        secs=self.c.get(key,0)
+        if key=="ready_seconds" and s["key"]=="TB":
+            secs=self.opt["tb_seconds"]
+        if key=="draft_seconds" and s["action"]=="ban":
+            secs=self.opt["ban_seconds"]
+        if key=="draft_seconds" and s["action"]=="protect": secs=self.opt["protect_seconds"]
+        self.arm(secs)
+        if secs:
+            self.send(f"!mp timer {secs}")
+
+    def prompt(self):
+        s=self.s
+        if self.skip_lost_bans():
+            return
+        if s["action"]=="protect" and self.c.get("protect_first")=="private":return
+        options=self.legal()
+        if not options:
+            if s["action"]!="pick":
+                self.skip()
+            else:
+                self.review("No legal pick")
+            return
+        self.announce()
+        prefix="Current Mappool: "
+        line=prefix
+        for k in options:
+            if len(line)>315:
+                self.send(line.strip())
+                line=prefix
+            line+=k+" "
+        self.send(line.strip())
+        self.timer("draft_seconds")
+        if s["step"]==0 and self.opt["pause_count"] and self.opt["reminder"]:
+            self.send("Need a break? Type !timeout. Use !ref for referee help.")
+            self.notice=self.clock()
+
+    def advance(self):
+        self.s.pop("extra_active",None)
+        self.queue_arrivals()
+        self.arm(0)
+        first=self.s["first"]
+        if "pick" in first:
+            order=self.c.get("protect_first","pick")
+            first["protect"]="red" if order=="private" else first.get(order,order)
+        self.s.update(transferred=False,warned=False,tb_votes=[],previous=None,lineup={},scores={})
+        if self.q and self.s["queue"] and len(self.s["results"])==len(self.pool)*self.c["passes"]:
+            self.next_makeup()
+        else:
+            super().advance()
+
+    def skip(self):
+        s=self.s
+        s["log"].append([s["turn"],s["action"],""])
+        s["step"]+=1
+        self.send(self.label(s["turn"])+" · Skip "+s["action"])
+        self.advance()
+
+    def select(self,k):
+        self.s.pop("extra_active",None)
+        self.last_notice=None
+        self.s.update(ready_check=False,warned=False,incident=[],started=0,forced=False,extended=False,attempt=self.s.get("attempt",0)+1)
+        if k=="TB": self.announce(True)
+        super().select(k)
+        self.poll_at=self.clock()+(2 if self.s["makeup"] else 90)
+
+    def remaining(self):
+        return max(0,self.s.get("deadline",0)-self.clock())
+
+    def tech(self):
+        s=self.s
+        if s["phase"]=="paused" and s["paused_by"]=="tech" and not s.get("call"):
+            self.resume()
+            return
+        if s.get("manual") or s.get("call") or s["phase"] not in ("lobby","roll","choice","draft","ready","settle"):
+            raise ValueError("当前无法暂停 / Pause unavailable")
+        self.send("!mp aborttimer")
+        self.pause("tech",0)
+
+    def pause(self,who,seconds):
+        s=self.s
+        if s["phase"] not in ("draft","ready","choice","roll","settle","lobby"):
+            return
+        self.cancel_short()
+        s.update(before=s["phase"],phase="paused",paused_by=who,left=self.remaining())
+        self.snapshot=None
+        self.arm(seconds)
+        self.record("pause "+who)
+        by=self.display.get(str(who),side(who)) if self.q else side(who)
+        if who in ("red","blue"): by=self.label(who)
+        if seconds:
+            s["timer_pending"]=True
+            self.send("!mp aborttimer")
+            self.send(f"!mp timer {seconds}")
+        if who=="ref":return
+        self.send(f"Paused by {by}"+(f" for {seconds}s." if seconds else "."))
+
+    def resume(self):
+        s=self.s
+        if s["phase"]!="paused" or s.get("call"):
+            return
+        s.pop("timer_sent",None)
+        s.update(phase=s["before"],tb_votes=[])
+        if s["deadline"]: self.send("!mp aborttimer")
+        self.arm(s["left"])
+        self.send("Resumed.")
+        if s["left"]:
+            self.send("!mp timer "+str(max(1,round(s["left"]))))
+        self.poll_at=self.clock()+2
+
+    def player(self,nick,msg):
+        s=self.s
+        if s.get("manual"):
+            return
+        msg=msg.strip().lower()
+        if msg in ("!ref","!timeout") and norm(nick) not in self.names:
+            if len(self.pending_calls)<16:
+                self.pending_calls[norm(nick)]=(msg,self.clock(),s["phase"])
+                if not self.snapshot:
+                    self.inspect("sync")
+            return
+        if msg=="!ref" and self.names.get(norm(nick)) in (self.active_players() if self.q else sum(self.teams.values(),[])):
+            self.call_ref(nick)
+            return
+        if s.get("call"):
+            return
+        t=self.captain(nick)
+        if self.q:
+            uid=self.names.get(norm(nick))
+            t=str(uid) if uid in self.active_players() else None
+        if not t:
+            return
+        if s["makeup"] and t not in {str(uid) for uid in (self.targets() if hasattr(self,"targets") else [s["makeup"]["uid"]])}:
+            return
+        p=s["phase"]
+        counts=s["counts"]
+        if msg=="!timeout" and (p in ("draft","ready") or (p=="lobby" and self.q)):
+            if self.scheduled():
+                self.send("Timeouts do not extend check-in. Use !ref for assistance.")
+                return
+            team=next((k for k,v in self.teams.items() if self.names.get(norm(nick)) in v),t) if not self.q else t
+            token=f"{team}:{'entry' if p=='lobby' else len(s['results'])}"
+            if s["makeup"]:token+=":makeup:"+str(s["makeup"]["index"])
+            if counts.get(t,0)>=self.opt["pause_count"] or counts.get(token,0)>=self.opt["per_game"]:
+                self.send("Timeout unavailable.")
+                return
+            counts[t]=counts.get(t,0)+1
+            counts[token]=counts.get(token,0)+1
+            if self.q:
+                self.pause(t,self.opt["pause_seconds"])
+            else:
+                queue=s.setdefault("extra_time",[])
+                queue.append([t,self.opt["pause_seconds"]])
+                self.send(self.label(t)+(f" 的暂停已排队，当前计时结束后依次追加 {queue[-1][1]} 秒。" if self.c.get("lang")=="zh" else f" | Timeout queued. {queue[-1][1]}s will be added after the current timer."))
+                if not s.get("deadline"):self.expire()
+            return
+        if p=="paused":
+            return
+        if msg=="!rematch" and p=="settle" and t in s["incident"]:
+            if self.allow_makeups or s["makeup"]:
+                return
+            key="rematch:"+t
+            if counts.get(key,0)<self.opt["rematch_count"]:
+                counts[key]=counts.get(key,0)+1
+                self.replay("Technical rematch "+t)
+            return
+        if p=="choice":
+            from messages import order_prompt
+            if s.get("choose_right"):
+                msg={"pick order":"pick","ban order":"ban","pick顺序":"pick","ban顺序":"ban","pick 顺序":"pick","ban 顺序":"ban"}.get(msg,msg)
+                if t!=s["choose_right"] or msg not in ("pick","ban"): return
+                s.pop("choose_right")
+                s["deciders"]={msg:t,("ban" if msg=="pick" else "pick"):OTHER[t]}
+                self.send(order_prompt(self.label(t),msg))
+                return
+            action=next((key for key in s["deciders"] if key not in s["first"]),None)
+            if not action or s["deciders"][action]!=t: return
+            if msg in ("first","second"): msg=action+" "+msg
+            if msg not in (action+" first",action+" second"): return
+            super().player(nick,msg)
+            if s["phase"]=="choice":
+                if not any(x.startswith("ban") for x in self.c["draft"].split()):
+                    s["first"]["ban"]=s["deciders"]["ban"]
+                    self.advance()
+                else:
+                    nxt=next(k for k in s["deciders"] if k not in s["first"])
+                    self.send(order_prompt(self.label(s["deciders"][nxt]),nxt))
+            return
+        if p=="draft" and s["action"]=="protect" and self.c.get("protect_first")=="private":return
+        if p=="draft" and t==s["turn"]:
+            if re.fullmatch(r"(nm|hd|hr|dt|fm)[1-9][0-9]*",msg):
+                msg=s["action"]+" "+msg
+            if s["action"]=="protect" and msg.startswith("protect ") and msg[8:].upper() in self.legal():
+                k=msg[8:].upper()
+                s["protected"].append(k)
+                s["log"].append([t,"protect",k])
+                s["step"]+=1
+                self.send(self.label(t)+" · Protect · "+k)
+                self.advance()
+                return
+            m=re.fullmatch(s["action"]+r" ((?:nm|hd|hr|dt|fm)[1-9][0-9]*)",msg)
+            if m:
+                options=self.legal()
+                if m[1].upper() not in options:
+                    from messages import draft_rejection
+                    self.send(draft_rejection(self,m[1].upper(),options))
+                    return
+        super().player(nick,msg)
+
+    def replay(self,reason):
+        self.record([reason,self.s["key"],self.s.get("scores",{}).copy()])
+        self.send((reason if reason.isascii() else "Referee decision")+" | Replay "+self.s["key"])
+        self.select(self.s["key"])
+
+    def review(self,reason):
+        if self.s["phase"]!="review":
+            self.s["previous"]=self.s["phase"]
+            self.s["left"]=self.remaining()
+        self.arm(0)
+        self.record(reason)
+        super().review(reason)
+
+    def expire(self):
+        s=self.s
+        p=s["phase"]
+        self.arm(0)
+        if p in ("draft","ready") and not self.q:
+            s.pop("extra_active",None)
+            if s.get("extra_time"):
+                team,sec=s["extra_time"].pop(0)
+                s["extra_active"]=team
+                self.arm(sec)
+                self.send(f"!mp timer {sec}")
+                self.send(self.label(team)+f" | Timeout · {sec}s")
+                return
+        if p=="roll": self.auto_roll()
+        elif self.q and p=="ready" and s["makeup"]:
+            s["left"]=0
+            self.send("Make-up time expired. Waiting for the referee. Nobody will be kicked.")
+            self.call_ref("补图清场超时" if s["makeup_stage"]=="clear" else "补图选手未按时准备")
+        elif self.q and p in ("ready","lobby"):
+            self.qual_expiry()
+        elif p=="paused":
+            if getattr(self,"live",False) and s.get("timer_pending"):
+                self.call_ref("Bancho timer unconfirmed")
+            else: self.resume()
+        elif p=="settle":
+            self.finish()
+        elif p=="aborting":
+            self.review("Abort not confirmed")
+        elif p=="starting":
+            self.review("Start not confirmed")
+        elif p=="ready" and s.get("ready_check"):
+            s.pop("ready_check",None)
+            self.call_ref("Ready check timed out")
+        elif p in ("draft","ready"):
+            if p=="ready":
+                s["forced"]=self.opt["force"]
+                s["ready_check"]=True
+                self.inspect("start")
+                self.arm(15)
+                return
+            action=s["action"]
+            mode=self.opt[action+"_expire"]
+            if mode=="skip" and action!="pick":
+                self.skip()
+            elif mode=="random" and self.legal():
+                k=secrets.choice(self.legal())
+                self.record(["random",s["turn"],self.legal(),k])
+                name=next((n for n in self.names if self.captain(n)==s["turn"]),None)
+                if name:
+                    self.player(name,action+" "+k)
+                else:
+                    self.review("Captain unavailable")
+            elif mode=="transfer" and not s.get("transferred"):
+                from messages import draft_transfer
+                previous=s["turn"]
+                s.update(turn=OTHER[previous],transferred=True,warned=False)
+                self.send(draft_transfer(self,previous))
+                self.prompt()
+            else:
+                self.review("Draft expired")
+
+    def tick(self):
+        s=self.s
+        if s.get("manual"):
+            return False
+        now=self.clock()
+        if self.force_until:
+            if now>=self.force_until:
+                self.cancel_short("核对超时，请重新确认 / Check timed out")
+            else:
+                if self.deferred=="short" and not self.snapshot:self.inspect("short")
+                return False
+        if s.get("deadline") and now>=s["deadline"] and (not self.waiting or s["phase"] in ("settle","paused","aborting")):
+            self.expire()
+            return True
+        if self.preview or self.waiting:
+            return False
+        if s["phase"] in ("lobby","ready","draft","choice","roll") and self.deferred:
+            if (self.deferred=="start" and s["phase"]!="ready") or (self.deferred=="begin" and s["phase"]!="lobby"): self.deferred=None
+            else: self.inspect(self.deferred)
+            return False
+        if self.opt["reminder"] and now-self.notice>=self.opt["reminder"] and s["phase"] in ("ready","draft"):
+            self.notice=now
+            self.send(("Need a break? Type !timeout. " if self.opt["pause_count"] and s["phase"]!="lobby" else "")+"Use !ref for referee help.")
+        if self.scheduled():
+            if self.s.get("seat_cmd") and now<self.plan["start"] and now>=self.poll_at:
+                self.inspect("sync")
+                self.poll_at=now+90
+            self.poll_schedule()
+            return False
+        if now>=self.poll_at:
+            self.poll_at=now+90
+            if s["phase"]=="lobby" and self.opt["auto_begin"]:
+                self.inspect("begin")
+            elif s["phase"]=="ready":
+                self.inspect("start")
+            elif s["phase"] in ("roll","choice","draft","lobby"):
+                self.inspect("sync")
+        return False
+
+    def verify(self,a):
+        if self.s.get("manual"):
+            self.s["slots"]=[dict(uid=v["uid"],name=v.get("display",name),team=v.get("team"),slot=v.get("slot"),ready=v.get("ready")) for name,v in a["rows"].items()]
+            return
+        self._verify(a)
+        s=self.s
+        if s.get("ready_check") and a["purpose"]=="start" and s["phase"] in ("ready","starting"):
+            s.pop("ready_check",None)
+            if s["phase"]=="ready":
+                self.arm(0)
+                s["forced"]=False
+                self.call_ref("准备超时，请核对阵容与 Mod" if self.c.get("lang")=="zh" else "Ready timeout")
+
+    def _verify(self,a):
+        s=self.s
+        rows=a["rows"]
+        s["slots"]=[dict(uid=v["uid"],name=v.get("display",name),team=v.get("team"),slot=v.get("slot"),ready=v.get("ready"),missing=v.get("missing",False)) for name,v in rows.items()]
+        wanted={norm(x) for group in self.c["teams"].values() for x in group if isinstance(x,str)}
+        bound=self.bound.copy()
+        for n,row in rows.items():
+            if n in wanted:
+                if n in bound and bound[n]!=row["uid"]:
+                    self.call_ref("游戏名对应的 UID 发生变化，请核对名单")
+                    return
+                bound[n]=row["uid"]
+        try:
+            self.teams=resolve(self.c["teams"],bound)
+        except ValueError:
+            self.call_ref("同一玩家同时以游戏名和 UID 报名，请核对名单")
+            return
+        self.bound.update(bound)
+        if self.q:
+            for job in s["queue"]:
+                old=job["uid"]
+                if isinstance(old,str) and norm(old) in bound:
+                    uid=bound[norm(old)]
+                    job["uid"]=uid
+                    pending=s["results"][job["index"]]["pending"]
+                    if old in pending:pending[pending.index(old)]=uid
+                    if s["makeup"] and s["makeup"]["uid"]==old:s["makeup"]["uid"]=uid
+        self.admit_walkins(rows)
+        self.register_arrivals(rows)
+        known=set(self.active_players()) if self.q else set(sum(self.teams.values(),[]))
+        aliases=s["aliases"]
+        for n,v in rows.items():
+            aliases.pop(n,None)
+            if v["uid"] in known:
+                aliases[n]=v["uid"]
+                self.display[str(v["uid"])]=v.get("display") or n
+        self.names=aliases.copy()
+        pending,self.pending_calls=self.pending_calls,{}
+        for name,(cmd,ts,phase) in pending.items():
+            if name in rows and self.clock()-ts<=25 and (cmd=="!ref" or s["phase"]==phase):
+                self.player(name,cmd)
+        if s.get("manual") or s.get("call") or s["phase"]=="paused":
+            return
+        ids={v["uid"] for v in rows.values()}
+        if self.q and a["purpose"]=="arrival" and s["phase"]=="settle" and s["scores"].keys()==s["lineup"].keys() and not s["incident"]:
+            self.finish()
+            return
+        if self.force_until and a["purpose"]!="short":return
+        if a["purpose"]=="short":
+            if not self.force_until or self.clock()>self.force_until or s["phase"] not in ("lobby","ready") or s.get("makeup"):
+                self.cancel_short("请重新确认开赛 / Confirm start again")
+                return
+            if not ids or len(ids)!=len(rows) or len(ids)>16:
+                self.cancel_short("房间无人或人数异常 / Empty or invalid lineup")
+                return
+            if not ids<=known or ids.intersection(s.get("absent",[])):
+                self.cancel_short("请核对名单外或已记缺席的选手 / Check unlisted or absent players")
+                return
+            if s["phase"]=="lobby":
+                self.force_ids=ids
+                self.begin()
+                self.inspect("short")
+                return
+            if self.force_ids is not None and ids!=self.force_ids:
+                self.cancel_short("上场人员已变化，请重新确认 / Lineup changed")
+                return
+            self.cancel_short()
+            if any(v.get("missing") for v in rows.values()):
+                self.cancel_short("有选手缺图 / A player is missing the map")
+                return
+            a={**a,"purpose":"start","short_start":True}
+            self.record(["short start",sorted(ids),s["key"]])
+        if not self.q and not self.preview and s["phase"] in ("lobby","draft","roll","choice","ready") and self.seat(rows):
+            return
+        if a["purpose"]=="begin":
+            if hasattr(self,"eligible") and not self.eligible(rows,False) and not self.scheduled():return
+            if self.scheduled():
+                self.attendance(rows)
+                return
+            if self.q:
+                if not hasattr(self,"eligible") and (not s.get("qual_min",self.c["size"])<=len(ids)<=16 or not ids<=known):
+                    return
+            elif any(team[0] not in ids or (self.c.get("invite")!="captains" and len(ids.intersection(team))<self.c["size"]) for team in self.teams.values()):
+                return
+            self.begin()
+            return
+        if not self.q and (s.get("extra_time") or s.get("extra_active")):return
+        if a["purpose"]!="start" or s["phase"]!="ready":
+            return
+        if s["makeup"] and not self.check_solo(rows):
+            return
+        if self.q and not ids<=known:
+            self.send("An absent player is in the room. Please contact the referee.")
+            return
+        if not self.q:
+            for n,v in rows.items():
+                side=next((t for t,l in self.teams.items() if v["uid"] in l),None)
+                if self.c.get("team_mode")==0: v["team"]=side
+                if side and v["team"]!=side:
+                    self.send(f"!mp team #{v['uid']} {side}")
+                    return
+        if s["key"][:2] in ("TB","FM"):
+            for v in rows.values():
+                if v["ez"] and not self.opt["allow_ez"]:
+                    self.send("EZ not allowed. Please change mods.")
+                    return
+            if self.opt["fm_quota"] and s["key"].startswith("FM"):
+                for side in self.teams:
+                    members=[v for v in rows.values() if v["team"]==side]
+                    if not fm_valid(members,{**self.opt,"fm_size":self.c["size"]}):
+                        need="HD/EZ" if self.opt.get("ez_as_hd") and self.opt["allow_ez"] else "HD"
+                        hr="HR/HDHR" if self.opt.get("combo_as_hr",True) else "HR"
+                        count=self.opt.get("fm_min",2)
+                        requirement=(f"{count} Mod · "+need+" + "+hr) if self.c["size"]>1 else "1 Mod"
+                        self.send(self.label(side)+" needs "+requirement)
+                        return
+        if s.get("forced") or a.get("short_start"):
+            for v in rows.values():
+                if v.get("missing"):
+                    return
+                v["ready"]=True
+        super().verify(a)
+        self.names=aliases.copy()
+        if a.get("short_start") and s["phase"]!="starting":
+            self.cancel_short("开赛检查未通过，请核对谱面、Mod 和计分模式 / Check map, mods and score mode")
+        if s["phase"]=="starting":
+            self.queue_arrivals()
+            self.arm(25)
+
+    def system(self,msg):
+        s=self.s
+        p=s["phase"]
+        if s.get("manual"):
+            self.settings(msg)
+            if msg=="The match has started!" and p=="starting":
+                s.update(phase="playing",started=self.clock())
+            elif p in ("playing","aborting") or (p=="paused" and s.get("before")=="settle"):
+                m=re.fullmatch(r"(.+) finished playing \(Score: ([\d,]+), (?:PASSED|FAILED)\)\.",msg)
+                if m and norm(m[1]) in s.get("lineup",{}):
+                    s["scores"].setdefault(norm(m[1]),int(m[2].replace(",","")))
+                elif msg=="The match has finished!":
+                    s.update(phase="paused",before="settle",left=max(1,self.opt["settle_seconds"]),paused_by="ref")
+                elif msg=="Aborted the match":
+                    s.update(phase="paused",before="ready",left=0,paused_by="ref")
+            elif p=="starting" and msg in ("Aborted the match","Aborted the match start timer"):
+                s.update(phase="paused",before="ready",left=0,paused_by="ref")
+            return
+        if p=="paused" and s.get("timer_pending") and msg.startswith(("Invalid timer","Invalid syntax","The timer could not","Failed to start the timer")):
+            self.call_ref("Bancho timer failed")
+            return
+        if self.q and not s["makeup"] and p in ("starting","playing","settle") and " joined in slot " in msg and not s.get("call"):
+            if not self.snapshot:self.inspect("arrival")
+            return
+        if self.makeup_event(msg):
+            return
+        if p in ("lobby","ready","roll","choice","draft") and re.search(r"joined in slot|left the game|changed to|moved to slot",msg,re.I):
+            self.poll_at=self.clock()+0.65
+            self.schedule_poll=self.poll_at
+            if self.scheduled() and self.plan["start"]>self.clock(): self.deferred="sync"
+        if p=="paused" and s.get("deadline") and msg.startswith(("Countdown ends in","Countdown started")) and s.get("timer_sent"):
+            s["timer_pending"]=False
+        if msg.startswith("Countdown finished"):
+            if p=="paused" and s.get("deadline") and self.remaining()<=2 and (not getattr(self,"live",False) or s.get("timer_sent")): self.resume()
+            return
+        if p=="playing" and (m:=re.fullmatch(r"(.+) left the game\.?",msg)):
+            n=norm(m[1])
+            if n not in s["lineup"] or n in s["scores"]:
+                return
+            uid=s["lineup"][n]["uid"]
+            t=str(uid) if self.q else next(t for t,l in self.teams.items() if uid in l)
+            elapsed=self.clock()-s["started"]
+            limit=self.opt["abort_seconds"]
+            if self.opt["percentage"]:
+                length=self.c.get("duration",{}).get(s["key"],0)
+                if s["key"].startswith("DT"):
+                    length/=1.5
+                limit=min(limit,length*self.opt["percentage"]/100) if limit else length*self.opt["percentage"]/100
+            self.record(["disconnect",uid,elapsed,limit])
+            key="abort:"+t
+            if not s.get("manual") and not s.get("call") and limit>0 and 0<=elapsed<=limit and self.opt["auto_abort"] and s["counts"].get(key,0)<self.opt["abort_count"]:
+                s.update(phase="aborting",abort_key=key,abort_info=[s["lineup"][n].get("display") or m[1],limit])
+                self.send("!mp abort")
+                self.arm(15)
+            else:
+                s["incident"].append(t)
+                self.send("Disconnect recorded. Keep score evidence.")
+                if self.opt.get("notify_dc") and not self.q:
+                    self.call_ref(self.label(t)+" · DC")
+            return
+        if p=="aborting" and msg.rstrip(".!")=="Aborted the match":
+            key=s["abort_key"]
+            s["counts"][key]=s["counts"].get(key,0)+1
+            if s.get("manual") or s.get("call"):
+                self.review("Abort confirmed. Replay after review.")
+            else:
+                info=s.pop("abort_info",None)
+                if info:
+                    who,limit=info
+                    k=s["key"]
+                    self.record(["abort confirmed",who,limit,k])
+                    self.send(f"选手 {who} 在开局 {limit:g} 秒内掉线，本局已中止，将重新进行 {k}。" if self.c.get("lang")=="zh" else f"{who} disconnected within {limit:g}s. Aborted. Replay: {k}.")
+                    self.select(k)
+                else:
+                    self.replay("Abort confirmed")
+            return
+        if p=="playing" and msg=="The match has finished!":
+            s["phase"]="settle"
+            self.arm(self.opt["settle_seconds"])
+            if s.get("manual") or s.get("call"):
+                self.pause("ref",0)
+                s["left"]=max(s["left"],1)
+            elif self.q and self.snapshot and self.snapshot["purpose"]=="arrival":
+                self.arm(max(5,self.opt["settle_seconds"]))
+            elif not self.opt["settle_seconds"] or (s["lineup"] and s["lineup"].keys()==s["scores"].keys() and not s["incident"]):
+                self.finish()
+            elif s["incident"] and not self.allow_makeups and not s["makeup"]:
+                self.send(f"DC: !rematch within {self.opt['settle_seconds']}s")
+            return
+        if (p=="settle" or (p=="paused" and s.get("before")=="settle")) and (m:=re.fullmatch(r"(.+) finished playing \(Score: ([\d,]+), (?:PASSED|FAILED)\)\.",msg)):
+            n=norm(m[1])
+            if n in s["lineup"]:
+                s["scores"].setdefault(n,int(m[2].replace(",","")))
+                if p=="settle" and s["scores"].keys()==s["lineup"].keys() and not s["incident"]: self.finish()
+            return
+        if msg=="The match has started!" and p=="starting":
+            self.arm(0)
+            s["started"]=self.clock()
+        elif msg=="The match has started!" and p not in ("playing","aborting"):
+            self.review("Unexpected match start")
+            return
+        if p=="playing" and (m:=re.fullmatch(r"(.+) finished playing \(Score: ([\d,]+), (?:PASSED|FAILED)\)\.",msg)):
+            if s["scores"].get(norm(m[1]))==int(m[2].replace(",","")):
+                return
+        super().system(msg)
+
+    def finish(self):
+        if self.s.get("makeup"):
+            self.finish_makeup()
+            return
+        if self.q and self.s.get("removed"):
+            s=self.s
+            active=set(self.active_players())
+            for name,v in list(s["lineup"].items()):
+                if v["uid"] not in active and name not in s["scores"]:
+                    del s["lineup"][name]
+        if self.enqueue_missing():
+            return
+        super().finish()
+        if self.q and self.s["phase"]=="review" and self.s["reason"]=="Missing scores":
+            self.call_ref("缺少成绩，需人工确认是否补图")
+        if self.s["phase"]=="review" and self.s["reason"]=="Tie":
+            self.replay("Tie")
+
+    def label(self,t):
+        return self.c.get("labels",{}).get(t,side(t))
+
+    def board(self):
+        r,b=self.label("red"),self.label("blue")
+        w=self.s["wins"]
+        return f"{r} | {w['red']} - {w['blue']} | {b} // "
+
+    def victory(self,w,ff=False):
+        end=" wins by default" if ff else " wins! GGWP"
+        self.send(self.board()+self.label(w)+end)
+
+    def announce(self,tb=False):
+        s=self.s
+        if tb:
+            who=self.label(s["first"].get("pick","red"))
+            self.send(self.board()+"We're going to Tiebreaker! Pick: "+who)
+            return
+        act=s["action"]
+        first=not any(a==act for t,a,k in s["log"])
+        word=("First " if first else "Next ")+act.title()+": "
+        prefix=self.board()+("Best of "+str(self.c["bo"])+" - ")
+        self.send(prefix+word+self.label(s["turn"]))
+
+    def seat(self,rows):
+        n=self.c["size"]
+        if self.c.get("ts",n)!=n or not all(len(v)==n for v in self.teams.values()): return False
+        if not rows or not all("slot" in v for v in rows.values()): return False
+        owners={uid:t for t,team in self.teams.items() for uid in team}
+        pos={v["uid"]:v["slot"] for v in rows.values()}
+        targets={"red":range(1,n+1),"blue":range(n+1,2*n+1)}
+        moves=[]
+        capacity=max(3,2*n)
+        while True:
+            bad=[uid for uid,slot in pos.items() if uid in owners and slot not in targets[owners[uid]]]
+            if not bad: break
+            move=next(((u,k) for u in bad for k in targets[owners[u]] if k not in pos.values()),None)
+            if move is None:
+                if any(uid not in owners for uid in pos) or n==8 or len(moves)>n*4:
+                    self.call_ref("需要空位换位")
+                    return True
+                if len(pos)==capacity:
+                    capacity+=1
+                    moves.append(f"!mp size {capacity}")
+                free=next(k for k in range(1,capacity+1) if k not in pos.values())
+                move=(bad[0],free)
+            uid,k=move
+            pos[uid]=k
+            moves.append(f"!mp move #{uid} {k}")
+        if capacity>max(3,2*n): moves.append(f"!mp size {2*n}")
+        if self.c.get("team_mode",2)==2:
+            for v in rows.values():
+                uid=v["uid"]
+                if uid in owners and v.get("team")!=owners[uid]:
+                    moves.append(f"!mp team #{uid} {owners[uid]}")
+        if not moves:
+            self.s.pop("seat_cmd",None)
+            return False
+        if moves==self.s.get("seat_cmd"):
+            self.call_ref("换位未生效，请检查房间")
+            return True
+        self.s["seat_cmd"]=moves
+        for m in moves: self.send(m)
+        self.poll_at=self.schedule_poll=self.clock()+1
+        return True

@@ -1,0 +1,12 @@
+RefData*/
+**/RefData*/
+*.exe
+*.log
+__pycache__/
+*.pyc
+*.smoke.txt
+.env*
+build/
+dist/
+DESIGN.md
+检查记录.md

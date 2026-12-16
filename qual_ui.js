@@ -1,0 +1,105 @@
+let notified='',lastRing=0
+function qLabel(i){
+ const n=state.order.length
+ return (state.passes>1?'R'+(1+Math.floor(i/n))+' · ':'')+state.order[i%n]
+}
+function qualifierBoard(phase,left,slots){
+ const {s,order,passes,missing}=state
+ const n=s.results.length,total=order.length*passes
+ const title=s.closed?t('房间已关闭','Closed'):s.makeup?t('补图','Make-up')+' · '+qLabel(s.makeup.index):n===total?t('常规图已完成','Pool complete'):qLabel(n)
+ const current=s.makeup?s.makeup.index:n
+ const live=s.room_view||{}
+ const label=!state.online?t('未连接','Offline'):s.call?t('等待裁判','Referee needed'):s.manual?t('人工接管','Manual'):s.phase=='settle'?t('核对成绩','Verifying scores'):phase
+ const time=left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':''
+ const head='<div class="qhead"><strong>'+E(title)+'</strong>'+badge(label)+time+'<span>'+n+' / '+total+'　'+E(s.channel||'')+'</span></div>'
+ const strip=Array.from({length:order.length},(_,k)=>{
+   const i=Math.min(passes-1,Math.floor(current/order.length))*order.length+k
+   return '<span class="'+(i===current?'now':i<n?'played':'')+'">'+E(order[k])+'</span>'
+ }).join('')
+ let body=head.slice(0,-6)+'<div class="qstrip">'+strip+'</div></div>'
+ const blocked=s.error||s.call||live.failure||s.reason||s.block||''
+ if(blocked&&!s.closed)body+='<div role="alert" class="qalert">'+E(blocked)+(s.requests?.length>1?' · '+E(s.requests.slice(1).join(' / ')):'')+'</div>'
+ if(s.pm_failure)body+='<div class="qalert">'+E(t('私聊未送达 · ','PM failed · ')+s.pm_failure)+'</div>'
+ if(live.map)body+='<div class="qmeta">'+E(t('房间谱面','Room map')+'　'+(live.code||live.map)+' · '+(live.mods||'—')+'　'+(live.status=='playing'?t('比赛中','Playing'):''))+'</div>'
+ if(s.closed)return body
+ if(s.scanError)body+='<div class="qalert">'+E(s.scanError)+'</div>'
+ if(s.manual&&!s.makeup&&['starting','playing'].includes(live.status)){
+  body+=note(t('本局进行中，结束后可校准进度。','Progress can be adjusted after this map finishes.'))
+ }else if(s.manual&&!state.demo&&!s.makeup&&!(auth.client&&auth.secret)){
+  body+=note(t('未配置 OAuth，无法扫描 MP。可直接点「校准进度」，重新核对只刷新房间。','MP scans need OAuth. Use Sync progress without OAuth. Recheck only refreshes the room.'))
+ }else if(s.needs_sync||s.manual&&state.scan?.state){
+  const scan=state.scan||{}
+  const info=scan.state==='busy'?t('正在读取 MP 历史…','Reading MP history…'):scan.state==='ready'?t('MP 已完成 '+scan.count+' 张，待补 '+scan.pending+' 项','MP · '+scan.count+' completed · '+scan.pending+' pending'):scan.error||t('请核对断线期间的进度','Check room progress')
+  body+='<div class="qalert">'+E(info)+'</div>'
+ }
+ const rowText=(label,values,cl='')=>values.length?'<div class="qline '+cl+'"><b>'+E(label)+'</b><div>'+values.map(v=>'<span>'+E(v)+'</span>').join('')+'</div></div>':''
+ const playing=['playing','settle'].includes(s.phase)||live.status==='playing'||(s.manual&&live.status==='finished')
+ const hasScore=v=>v.score!=null||Object.hasOwn(s.scores||{},v.name.trim().replaceAll(' ','_').toLowerCase())
+ body+=rowText(t('未到场','Absent'),missing,'away')
+ body+=rowText(t('核对身份','Checking'),slots.filter(v=>v.uid==null).map(v=>v.name))
+ const known=slots.filter(v=>v.uid!=null)
+ if(playing){
+  if(s.phase!=='settle')body+=rowText(t('在场','In room'),known.filter(v=>!hasScore(v)).map(v=>v.name))
+  body+=rowText(t('已完成','Finished'),known.filter(hasScore).map(v=>v.name),'here')
+  if(s.phase==='settle')body+=rowText(t('缺成绩','Missing score'),Object.entries(s.lineup||{}).filter(([k])=>!Object.hasOwn(s.scores||{},k)).map(([k,v])=>v.display||k),'away')
+ }else{
+  body+=rowText(t('未准备','Not ready'),known.filter(v=>!v.ready).map(v=>v.name+(v.missing?' · No Map':'')))
+  body+=rowText(t('已准备','Ready'),known.filter(v=>v.ready).map(v=>v.name),'here')
+ }
+ if(s.queue.length){
+  const groups=new Map()
+  for(const job of s.queue){if(!groups.has(job.index))groups.set(job.index,[]);groups.get(job.index).push(job.name+(job.later?t(' · 稍后',' · Later'):''))}
+  body+='<div class="qjobs"><strong>'+t('补图安排','Make-ups')+'</strong>'+Array.from(groups,([i,names])=>rowText(qLabel(i),names)).join('')+'</div>'
+ }
+ return body
+}
+function qualifierActions(available,undo){
+ const {s,scan}=state
+ const action=(label,key,cls='small')=>B(label,()=>act(key),cls)
+ if(s.storage)return action(t('重试保存','Retry save'),'retry_save','primary small')
+ if(!available)return ''
+ if(s.readonly)return B(t('尝试接管','Claim room'),()=>act('claim',{auth}),'small')
+ let buttons=qualControls()+undo
+ if(s.phase!=='done')buttons+=action(t('重新核对','Recheck'),'recheck')
+ if(s.manual){
+  if(!state.demo&&auth.client&&auth.secret)buttons+=B(t('扫描 MP','Scan MP'),()=>act('rescan',{auth}),'small')
+  if(scan?.state==='ready')buttons+=B(t('核对并采用','Review MP'),()=>modal(t('采用 MP 进度？','Use MP results?'),scan.detail.join('   /   ')+'  · '+scan.pending+t(' 项待补',' pending'),()=>act('apply_scan')),'small primary')
+  return buttons
+ }
+ if(s.phase==='done')return B(t('结束并关房','Close room'),()=>modal(t('关闭房间？','Close room?'),s.channel,()=>act('close')),'small')
+ if(s.conflict){
+  const [name,l,r]=s.conflict
+  return buttons+[l,r].map((n,i)=>B(t('采用 ','Use ')+name+' · '+n,()=>act('resolve_score',{second:i===1}),'small')).join('')
+ }
+ if(s.call){
+  if(s.makeup&&s.phase==='ready')buttons+=B(t('确认弃补','Waive'),()=>modal(t('确认放弃本次补图？','Waive these make-ups?'),s.queue.filter(j=>j.index===s.makeup.index&&!j.later&&!s.slots?.some(v=>v.uid===j.uid&&v.ready)).map(j=>j.name).join(', '),()=>act('waive')),'small')
+  if(s.phase==='review'){
+   if(s.key&&!s.needs_sync)buttons+=action(t('重赛','Replay'),'replay')
+   if(!s.aborted&&!s.makeup&&Object.keys(s.scores||{}).length)buttons+=action(t('保留成绩并补图','Keep scores & make up'),'makeup')
+  }else if(!s.needs_sync)buttons+=action(s.makeup?t('延长等待','Extend wait'):t('继续核对','Continue'),'release','primary small')
+  return buttons
+ }
+ if(state.demo)buttons+=action(t('下一步 →','Step →'),'step','small primary')
+ if(['lobby','ready','paused'].includes(s.phase))buttons+=action(s.phase==='paused'?t('结束暂停','Resume'):t('技术暂停','Pause'),s.phase==='paused'?'release':'tech')
+ if(state.missing.length&&!s.makeup)buttons+=action(t('补邀缺席者','Invite missing'),'reinvite')
+ return buttons
+}
+function alertQualifier(){
+ const s=state.s
+ const reason=s.error||s.call||s.room_view?.failure||s.reason
+ if(!reason||s.closed){notified='';return}
+ const token=state.key+reason+(s.call_time||'')
+ const first=token!==notified
+ if(!first&&Date.now()-lastRing<60000)return
+ if(first&&$('dialog').open)return
+ notified=token
+ lastRing=Date.now()
+ ring()
+ if(first){
+  const d=$('dialog')
+  d.innerHTML='<h2>'+t('需要裁判','Referee needed')+'</h2><p>'+E((s.channel||'')+' · '+(s.key||'')+'　'+reason)+'</p><footer>'+
+   B(t('查看现场','View room'),()=>d.close())+
+   (state.online&&!s.manual?B(t('人工接管','Take over'),()=>{d.close();return act('manual',{on:true,auth})},'primary'):'')+'</footer>'
+  d.showModal()
+ }else toast(reason)
+}
