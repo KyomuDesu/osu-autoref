@@ -1,6 +1,6 @@
 # AutoRef · beta v1.2
 
-THIS IS BASICALLY VIBE CODED
+### DISCLAMER: THIS IS BASICALLY VIBE CODED AND UNEXPECTED BUGS MIGHT OCCUR.
 
 [下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.2/AutoRef-Beta-v1.2.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.2)
 
