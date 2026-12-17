@@ -80,10 +80,14 @@ def observe(r,msg):
         secs=duration(msg)
         start=not msg.startswith("Countdown")
         if secs:
-            view.update(until=now+secs,clock="start" if start else "timer")
+            kind="start" if start else "timer"
+            deadline=now+secs
+            if view.get("clock")==kind and abs(view.get("until",0)-deadline)<1.25:
+                deadline=view["until"]
+            view.update(until=deadline,clock=kind)
             if start:view["status"]="starting"
             elif s["phase"] in ("ready","draft","lobby") and not s.get("manual") and not s.get("call"):
-                r.arm(secs)
+                r.arm(max(.01,deadline-now))
     elif msg.rstrip(".!") in ("Countdown finished","Aborted the countdown","Countdown aborted","Aborted the match start timer","Aborted the timer","Match start timer aborted"):
         view["until"]=0
         if view.get("status")=="starting":view["status"]="waiting"
@@ -93,6 +97,9 @@ def observe(r,msg):
         view.update(status="playing",until=0,started=now)
         for v in slots:v.pop("score",None)
         if s["phase"] not in ("starting","playing","aborting"):
+            if not r.q and s.get("manual") and hasattr(r,"follow_start") and r.follow_start():
+                view["unverified"]=False
+                return
             # External start: never bind unverified scores to a scheduled pick.
             view["unverified"]=True
             r.snapshot=None

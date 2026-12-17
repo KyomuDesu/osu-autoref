@@ -72,7 +72,7 @@ class Studio(TestCase):
     def test_seat(self):
         r=self.r
         r.setup()
-        self.assertIn("!mp set 2 3 3",self.out)
+        self.assertIn("!mp set 2 3 16",self.out)
         rows={"b":dict(slot=1,uid=201,team="red"),"a":dict(slot=2,uid=101,team="blue")}
         r.verify(dict(purpose="begin",rows=rows))
         self.assertEqual(self.out[-5:],["!mp move #201 3","!mp move #101 1","!mp move #201 2","!mp team #201 blue","!mp team #101 red"])
@@ -136,10 +136,15 @@ class Studio(TestCase):
         self.assertEqual(self.s["phase"],"draft")
         self.now+=r.remaining()
         r.tick()
+        self.assertEqual(self.s["break_pending"][:2],["blue",120])
+        self.s["break_sent"]=True
+        r.system("Countdown ends in 2 minutes")
         self.assertEqual(self.s["extra_active"],"blue")
         r.player("a","!timeout")
         self.now+=120
         r.tick()
+        self.s["break_sent"]=True
+        r.system("Countdown ends in 2 minutes")
         self.assertEqual(self.s["extra_active"],"red")
         self.assertNotIn("!mp aborttimer",self.out)
 

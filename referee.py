@@ -91,7 +91,7 @@ class Ref:
         self.snapshot = None
 
     def setup(self):
-        self.send(f"!mp set {self.c.get('team_mode',0 if self.q else 2)} {self.c.get('score',3)} {16 if self.q else max(3,self.c['size']*2)}")
+        self.send(f"!mp set {self.c.get('team_mode',0 if self.q else 2)} {self.c.get('score',3)} 16")
         for team in self.teams.values():
             for uid in (team[:1] if self.c.get("invite") == "captains" else team):
                 self.send(invite(uid))
@@ -118,7 +118,7 @@ class Ref:
 
     def player(self, nick, msg):
         t = self.captain(nick)
-        if not t and not self.q and self.s["phase"]=="draft" and self.s.get("action")=="pick" and getattr(self,"opt",{}).get("team_pick"):
+        if not t and not self.q and self.s["phase"]=="draft" and self.s.get("action") in ("pick","ban") and getattr(self,"opt",{}).get("team_"+self.s["action"]):
             t=next((side for side,ids in self.teams.items() if self.names.get(norm(nick)) in ids),None)
         if not t or self.q:
             return
@@ -252,7 +252,7 @@ class Ref:
             a["mods"] = {LONG.get(x, x) for x in re.findall("[a-z]+", msg[12:].lower()) if x != "none"}
         elif msg.startswith("Players: ") and msg[9:].isdigit():
             a["count"] = int(msg[9:])
-        elif m := re.fullmatch(r"Slot +\d+ +(Not Ready|Ready|No Map) +https://osu\.ppy\.sh/(?:u|users)/(\d+) +(.+)", msg):
+        elif m := re.fullmatch(r"Slot +\d+ +(Not Ready|Ready|No Map|Playing|Finished|Complete) +https://osu\.ppy\.sh/(?:u|users)/(\d+) +(.+)", msg):
             name, meta = m[3].strip(), ""
             tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|Hard Rock|DoubleTime|HalfTime|Nightcore|Flashlight|SuddenDeath|Perfect|SpunOut|Relax|EZ|HD|HR|DT|FL|HT|NF|NC|SD|SO|PF)(.+)\]$", name, re.I)
             if tag:
@@ -265,6 +265,32 @@ class Ref:
             self.snapshot = None
             self.verify(a)
 
+    def differences(self,a,key=None):
+        key=key or self.s["key"]
+        zh=self.c.get("lang")=="zh"
+        mode="headtohead" if self.q or self.c.get("team_mode")==0 else "teamvs"
+        score=["score","accuracy","combo","scorev2"][self.c.get("score",3)]
+        rule=f"teammode:{mode},wincondition:{score}"
+        mod=MODS[key[:2]]
+        expected=set(filter(None,[mod,"NF" if self.c["no_fail"] else ""]))
+        actual=set(a.get("mods",()))
+        errors=[]
+        unknown="未确认" if zh else "unknown"
+        def detail(label,want,got):
+            errors.append(f"{label} · {want} / "+("实际 " if zh else "actual ")+str(got or unknown))
+        if a.get("id")!=self.pool[key]:detail(key,self.pool[key],a.get("id"))
+        if rule!=a.get("mode"):detail("Mode",rule,a.get("mode"))
+        if mod=="Freemod" and "NF" in expected and "NF" not in actual and "Freemod" in actual:
+            rows=a["rows"]
+            if not rows:detail("NF","NoFail",None)
+            for name,row in rows.items():
+                meta=row.get("metadata","")
+                if not re.search(r"\b(?:nofail|nf)\b",meta,re.I):
+                    detail(row.get("display",name),"NF",meta)
+            expected.discard("NF")
+        if actual!=expected:detail("Mods"," ".join(sorted(expected)) or "None"," ".join(sorted(actual)) or "None")
+        return errors
+
     def verify(self, a):
         rows = a["rows"]
         self.names = {n:r["uid"] for n,r in rows.items()}
@@ -276,11 +302,9 @@ class Ref:
             return
         if a["purpose"] != "start" or self.s["phase"] != "ready":
             return
-        mode = "headtohead" if self.q or self.c.get("team_mode")==0 else "teamvs"
-        score=["score","accuracy","combo","scorev2"][self.c.get("score",3)]
-        if (a.get("id") != self.pool[self.s["key"]] or a["mods"] != set(self.mods())
-                or a.get("mode") != f"teammode:{mode},wincondition:{score}"):
-            self.send("Check beatmap, mods and ScoreV2. Ref: reload settings.")
+        errors=self.differences(a)
+        if errors:
+            self.s["check_error"]=" · ".join(errors)
             return
         expected=1 if self.q and self.s.get("makeup") else self.c["size"]
         if self.q and hasattr(self,"eligible"):
@@ -305,7 +329,7 @@ class Ref:
 
     def review(self, reason):
         self.s.update(phase="review", reason=reason)
-        self.send("Referee review: " + (reason if reason.isascii() else "Please check the referee console."))
+        if self.q:self.send("Referee review: " + (reason if reason.isascii() else "Please check the referee console."))
 
     def system(self, msg):
         s = self.s

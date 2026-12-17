@@ -1,16 +1,55 @@
 const $=s=>document.querySelector(s),E=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
-let db,p,j=0,g,screen='login',step=0,zh=true,handlers=[],auth={nick:'',pw:'',remember:true,secret:'',client:''},state={},busy=false,channel='',toastId,prev='',editing=false,dialogAction
+let db,p,j=0,g,screen='login',step=0,zh=true,handlers=[],auth={nick:'',pw:'',remember:true,secret:'',client:''},state={},busy=false,channel='',prev='',editing=false,dialogAction
 const t=(a,b)=>zh?a:b,copy=x=>JSON.parse(JSON.stringify(x)),opts=(...x)=>Object.fromEntries(x.map(i=>[i,i]))
-function toast(m){$('#toast').textContent=m;clearTimeout(toastId);toastId=setTimeout(()=>$('#toast').textContent='',4000)}
+const notices=new Map()
+function toast(m,type='warning'){
+ const stack=$('#toast'),old=notices.get(type)
+ if(old){
+  old.next=m;clearTimeout(old.timer)
+  if(!old.leaving)retire(old,145)
+  return
+ }
+ if(!m)return
+ const el=document.createElement('div'),entry={el,type}
+ notices.set(type,entry)
+ el.className='notification '+type.split('-')[0]
+ const glyph=document.createElement('span')
+ glyph.textContent=({saved:'✓',sync:'↻',copy:'✓',progress:'…',remove:'✓',room:'!'})[type.split('-')[0]]||'i'
+ el.append(glyph,document.createTextNode(m));stack.append(el)
+ if(!reduceMotion())el.animate([{transform:'translateX(105%)',opacity:0},{transform:'translateX(0)',opacity:1}],{duration:350,easing:'cubic-bezier(.16,.8,.24,1)'})
+ entry.timer=setTimeout(()=>retire(entry,235),type==='saved'?2100:4200)
+ function retire(item,ms){
+  item.leaving=true
+  const finish=()=>{
+   if(notices.get(item.type)!==item)return
+   const positions=new Map([...stack.children].map(n=>[n,n.getBoundingClientRect().top]))
+   notices.delete(item.type);item.el.remove()
+   if(item.next)toast(item.next,item.type)
+   for(const node of stack.children){
+    const dy=positions.get(node)-node.getBoundingClientRect().top
+    if(dy&&!reduceMotion())node.animate([{translate:'0 '+dy+'px'},{translate:'0 0'}],{duration:230,easing:softOut})
+   }
+  }
+  if(reduceMotion()){finish();return}
+  setTimeout(finish,ms+35)
+  item.el.animate([{transform:'translateX(0)',opacity:1},{transform:'translateX(105%)',opacity:0}],{duration:ms,easing:'ease-in',fill:'forwards'}).finished.then(finish,finish)
+ }
+}
 function modal(title,body,fn){let d=$('dialog');dialogAction=fn;d.innerHTML='<h2>'+E(title)+'</h2><p>'+E(body)+'</p><footer><button onclick="this.closest(\'dialog\').close()">'+t('关闭','Close')+'</button>'+(fn?'<button class="primary" onclick="this.closest(\'dialog\').close();run(dialogAction)">'+t('确认','Confirm')+'</button>':'')+'</footer>';d.showModal()}
-async function api(op,d={}){let r=await window.pywebview.api.dispatch(op,copy(d));if(!r.ok)throw Error(r.error);return r.data}
-async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){ring();toast(e.message);if(!$('dialog').open)modal(t('请检查','Check settings'),e.message)}finally{busy=false}}
-function bind(fn){return handlers.push(fn)-1}
+async function api(op,d={}){let r=await window.pywebview.api.dispatch(op,copy({...d,_desk:state?.key}));if(!r.ok)throw Error(r.error);return r.data}
+async function run(fn){if(busy)return;busy=true;try{if(pendingEdit||writing)await flushEdits();await fn()}catch(e){ring();toast(e.message);if(!$('dialog').open)modal(t('请检查','Check settings'),e.message)}finally{busy=false}}
+function bind(fn){return handlers.push((...args)=>{
+ const track=screen==='edit'&&p&&isSaved()&&!p.sample&&step!==7&&step!==9&&!$('dialog').open
+ const before=track?JSON.stringify(p):null,active=p,k=step
+ const result=fn(...args)
+ if(track&&active===p&&step===k&&screen==='edit'&&before!==JSON.stringify(p))scheduleEdit()
+ return result
+})-1}
 function B(text,fn,cls='',raw=false){return '<button class="'+cls+'" onclick="run(handlers['+bind(fn)+'])">'+(raw?text:E(text))+'</button>'}
 function field(obj,k,title,type='text',hint='',after=null,wide=false){
  const decimal=type==='decimal'||['ez','ezhd'].includes(k)
  if(decimal)type='text'
- const numeric=type==='number',limit=({percentage:100,ts:16,passes:999,qual_pause_seconds:3600,pause_seconds:3600})[k]||86400
+ const numeric=type==='number',limit=({abort_count:99,percentage:100,ts:16,passes:999,qual_pause_seconds:3600,pause_seconds:3600})[k]||86400
  const lower=['ts','passes','swissCount','per_game','pause_seconds','qual_pause_seconds','ready','draft','clear','solo'].includes(k)?1:0
  let val=obj[k]??'',idx=bind(el=>{
  let msg=''
@@ -43,37 +82,38 @@ function stage(q=false,name=q?'Qualifiers':'Finals'){return {q,name,actions:q?[]
 function fresh(){return {id:cryptoId(),name:'',short:'',mode:0,score:3,h2h:false,size:1,ts:1,nf:true,lang:'en',prefix:true,format:'single',reset:false,invite:'all',rules:'',ez:'1.8',tz:db.tz,stages:[stage()]}}
 function cryptoId(){return Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function sample(){let x=fresh(),a=x.stages[0];Object.assign(x,{name:'Orbit Cup',short:'OC',sample:true});Object.assign(a,{red:'murorachi',blue:'Harunari',actions:['protect','ban','ban',...Array(6).fill('pick')],pool:'[NM]\n101\n102\n103\n104\n105\n106\n[HD]\n107\n108\n109\n[HR]\n110\n111\n112\n[DT]\n113\n114\n115\n[FM]\n116\n117\n118\n[TB]\n119'});let q=stage(true);q.size=2;q.rosters.A1='Kyomu\nPlayer B';q.pool='[NM]\n101\n[HD]\n102';x.stages.unshift(q);openP(x,1,1)}
-function openP(x,k=0,i=0){p=copy(x);setupProfile();windowData.channel='';j=i;step=k;screen='edit';editing=true;draw()}
+function openP(x,k=0,i=0){allStages=true;p=copy(x);setupProfile();windowData.channel='';j=i;step=k;screen='edit';editing=true;draw()}
 function endedDesk(){return !!(state.s?.closed||(!state.online&&state.s?.error))}
 function go(s){screen=s;draw()}
-async function save(quiet=false){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let bank=new Map(Object.entries(p.bank||{}));for(let st of p.games)if(!p.stages.find(s=>s.sid==st.sid)?.q)for(let k of ['red','blue']){let name=p.size==1?st[k].split(/[\n,，]/)[0]:st[k+'Name'];if(name.trim()&&st[k].trim())bank.set(name,st[k])}p.bank=Object.fromEntries(bank);let list=db.profiles.filter(x=>x.id!==p.id);list.unshift(copy(p));await api('save',{profiles:list});db.profiles=list;if(quiet!==true)toast(t('赛事已保存','Profile saved'))}
-async function boot(){db=await api('boot');prefs=await api('preferences');zh=prefs.lang?prefs.lang==='zh':/^zh/i.test(navigator.language);Object.assign(auth,await api('api_credentials'));auth.rememberApi=prefs.rememberApi!==false;auth.hideApi=!!prefs.hideApi;soundEnabled=prefs.sound!==false;auth.nick=db.account||db.nick;state=db.state;if(state.s&&!endedDesk())screen='live';else if(!unlocked&&!db.account)screen='login';draw();if(!window.checkedRepos&&!state.s){window.checkedRepos=true;await run(pullOnLaunch)}}
+async function save(quiet=false,purge=null){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let bank=new Map(Object.entries(p.bank||{}));for(let st of p.games)if(!p.stages.find(s=>s.sid==st.sid)?.q)for(let k of ['red','blue']){let name=p.size==1?st[k].split(/[\n,，]/)[0]:st[k+'Name'];if(name.trim()&&st[k].trim())bank.set(name,st[k])}p.bank=Object.fromEntries(bank);let list=db.profiles.filter(x=>x.id!==p.id);list.unshift(copy(p));if(!purge&&JSON.stringify(db.profiles.find(x=>x.id===p.id))===JSON.stringify(p))return;await api('save',{profiles:list,purge});db.profiles=list;if(!quiet)toast(t('已保存','Saved'),'saved')}
+async function boot(){db=await api('boot');prefs=await api('preferences');zh=prefs.lang?prefs.lang==='zh':/^zh/i.test(navigator.language);Object.assign(auth,await api('api_credentials'));auth.rememberApi=prefs.rememberApi!==false;auth.hideApi=!!prefs.hideApi;if(prefs.sound===false)prefs.volume=0;auth.nick=db.account||db.nick;auth.autoLogin=!!(db.nick&&prefs.autoLogin);state=db.state;if(state.s&&!endedDesk())screen='live';else if(!unlocked&&!db.account)screen='login';draw();if(screen==='login'&&!window.autoTried&&auth.autoLogin&&db.nick&&!db.account){window.autoTried=true;await signIn()}if(!window.checkedRepos&&!state.s){window.checkedRepos=true;await run(pullOnLaunch)}}
 function deletionSettings(){
  let profiles=db.profiles.filter(x=>!x.sample)
  if(!profiles.length)return ''
  return '<details class="delete-area"><summary>'+t('删除赛事','Delete tournament')+'</summary>'+
  profiles.map(x=>line(x.name,deleteButton(x),x.short)).join('')+'</details>'
 }
+function purgeCheck(){return '<label class="check purge"><input type="checkbox" id="purgeRecords">'+t('同时永久删除关联的比赛记录和日志','Permanently delete related match history and logs')+'</label>'}
 function deleteButton(profile){
  return B(t('删除赛事','Delete tournament'),()=>{
   let dialog=$('dialog')
   let original=db.profiles.find(item=>item.id===profile.id)
   if(!original)return
   dialog.innerHTML='<h2>'+t('删除赛事？','Delete tournament?')+'</h2><p><b>'+E(original.name)+'</b></p><p>'+
-   t('删除这项赛事的设置、图池和场次安排。比赛记录和日志保留。','Deletes the profile, pools and schedule. Match records and logs are kept.')+
-   '</p><label class="field">'+t('输入赛事全名以确认','Type the full tournament name to confirm')+'<input id="delete-name" autocomplete="off" spellcheck="false" autofocus></label><footer><button onclick="this.closest(\'dialog\').close()">'+t('取消','Cancel')+'</button><button id="delete-confirm" disabled class="remove">'+t('删除赛事','Delete tournament')+'</button></footer>'
+   t('删除赛事设置、图池和场次安排。','Deletes the profile, pools and schedule.')+
+   '</p>'+purgeCheck()+'<label class="field">'+t('输入赛事全名以确认','Type the full tournament name to confirm')+'<input id="delete-name" autocomplete="off" spellcheck="false" autofocus></label><footer><button onclick="this.closest(\'dialog\').close()">'+t('取消','Cancel')+'</button><button id="delete-confirm" disabled class="remove">'+t('删除赛事','Delete tournament')+'</button></footer>'
   const input=$('#delete-name'),confirm=$('#delete-confirm')
   input.oninput=()=>confirm.disabled=!input.value||input.value!==original.name
   confirm.onclick=()=>run(async()=>{
    if(!input.value||input.value!==original.name)return
    dialog.close()
-   db.profiles=await api('delete_profile',{id:original.id,name:input.value})
+   db.profiles=await api('delete_profile',{id:original.id,name:input.value,purge:$("#purgeRecords").checked})
    if(p?.id===original.id){
     p=g=editingGame=null;editing=false;step=j=0;windowData.channel=''
    }
    if(endedDesk())state={}
    go(state.s?'live':'home')
-   toast(t('已删除 ','Deleted ')+original.name)
+   toast(t('已删除 ','Deleted ')+original.name,'remove')
   })
   dialog.showModal()
  },'delete-profile small')
@@ -81,7 +121,7 @@ function deleteButton(profile){
 function home(){
  let create=B(t('＋  创建赛事档案','＋  Create tournament'),()=>openP(fresh()),'primary')
  if(!db.profiles.some(x=>!x.sample)&&!db.games.length)return '<div class="first"><svg viewBox="0 0 260 124" width="230" fill="none"><g transform="rotate(-18 130 62)"><rect x="48" y="29" width="164" height="66" rx="33" fill="#d7eee7"/><path d="M80 62H180" stroke="#85c5b3" stroke-width="3" stroke-dasharray="2 7"/><circle cx="81" cy="62" r="25" fill="#127968"/><circle cx="179" cy="62" r="25" fill="#98d9b9"/><circle cx="179" cy="62" r="38" stroke="#77bda9" stroke-width="2"/></g></svg>'+create+'</div>'
- return '<div class="between"><h1>'+t('赛事','Tournaments')+'</h1>'+create+'</div>'+db.profiles.filter(x=>!x.sample).map(x=>'<div class="tournament">'+row('<div class="avatar">'+E((x.short||x.name).slice(0,4))+'</div><div><h2>'+E(x.name)+'</h2><small>'+x.size+'v'+x.size+'  ·  '+E(x.stages.filter(s=>!isOldReset(x,s)).map(s=>s.name).join('  /  '))+'</small></div>')+row(B(t('编辑','Edit'),()=>openP(x),'plain small')+B(t('复制','Duplicate'),()=>openP({...x,id:cryptoId(),name:x.name+' (2)',games:[],current:'',stages:x.stages.map(s=>({...s,fixtures:[],active:''}))}),'plain small')+B(t('进入 →','Open →'),()=>openP(x,7),'small'))+'</div>').join('')
+ return '<div class="between"><h1>'+t('赛事','Tournaments')+'</h1>'+create+'</div>'+db.profiles.filter(x=>!x.sample).map(x=>'<div class="tournament">'+row('<div class="avatar">'+E((x.short||x.name).slice(0,4))+'</div><div><h2>'+E(x.name)+'</h2><small>'+x.size+'v'+x.size+'  ·  '+E(x.stages.map(stageLabel).join('  /  '))+'</small></div>')+row(B(t('编辑','Edit'),()=>openP(x),'plain small')+B(t('复制','Duplicate'),()=>openP({...x,id:cryptoId(),name:x.name+' (2)',games:[],current:'',stages:x.stages.map(s=>({...s,fixtures:[],active:''}))}),'plain small')+B(t('进入 →','Open →'),()=>openP(x,7),'small'))+'</div>').join('')
 }
 function rosterSelect(k,bank,title){
  let sel={id:''},keys=Object.keys(bank)
@@ -92,12 +132,12 @@ function refresh(){draw(true)}
 const windowData={channel:''}
 async function start(op,key){
  if(endedDesk()){await api('disconnect');state={}}
- if(state.s)throw Error(t('已有比赛正在执裁，请返回比赛','Another match is live'))
- if(op!='restore'&&!p.sample)await save()
- if(op=='live'&&currentGame()?.active&&roundMatches(g).find(m=>m.id==currentGame().active)?.score)throw Error(t('本场已完赛，请重新选择对阵','This fixture is complete'))
- toast(t('正在准备…','Preparing…'))
+ stashRoom()
+ if(op!='restore'&&!p.sample)await save(true)
+
+ toast(t('正在准备…','Preparing…'),'progress')
  state=await api(op,{p,j,auth:op=='demo'?{}:auth,channel:op=="live"?currentGame()?.channel:"",key})
- windowData.channel='';toast('');go('live')
+ windowData.channel='';toast('','progress');go('live')
 }
 async function act(op,d={}){state=await api(op,d);if(screen!='live')go('live');else update()}
 let forceCloseKey=null
@@ -117,13 +157,14 @@ function manualTools(){
   else return issue()
  },m==='close'||m==='abort'?'small danger':'small')
  const group=(label,body)=>'<div class="commandGroup"><strong>'+label+'</strong>'+row(body)+'</div>'
- return group(t('比赛','Match'),send('start 5')+send('abort'))+
+ const maps=['starting','playing','aborting'].includes(state.s.phase)||['playing','starting'].includes(state.s.room_view?.status)?'':B(t('切图','Set map'),manualMap,'small')
+ return group(t('比赛','Match'),maps+send('start 5')+send('abort'))+
  group(t('计时','Timer'),send('timer 120')+send('timer 90'))+
  group(t('房间','Room'),send('settings')+send('close',true))
 }
 async function leaveDesk(){
  await api('disconnect')
- screen=editing?'edit':'home';step=7;await boot()
+ state={};screen=editing&&p?'edit':'home';step=7;await boot();await loadRooms()
 }
 async function sendRoomText(){
  const input=$('#command'),m=input.value
@@ -140,7 +181,8 @@ function chatKey(e){
  e.preventDefault()
  run(sendRoomText)
 }
-function live(){return '<div class="between">'+row(badge(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'<b id="roomname">'+E(state.room.slice(9))+'</b>')+'<div class="chatbar"><button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button></div>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+' </div><div id="amend"></div><div class="logs" role="log" aria-live="off"></div>'}
+function live(){return '<div class="between">'+row(badge(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'<b id="roomname">'+E(state.room.slice(9))+'</b>')+'<div class="chatbar"><button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button></div>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div><button id="rejoin" hidden class="primary" onclick="run(()=>act(\'rejoin\'))">'+t('重试原房','Rejoin room')+'</button><div id="timeoutQueue" hidden></div><div id="checkIssue" role="alert" hidden></div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+' </div><div id="amend"></div><div class="logs" role="log" aria-live="off"></div>'}
+const readAborts=new Set()
 let alerted='',lastLog='',lastControl=''
 function showRoster(){
  const d=$('dialog'),s=state.s
@@ -232,17 +274,45 @@ async function requestUndo(){
  sel.onchange()
  d.showModal()
 }
+let activeClock=null
+function paintClock(){
+ if(!activeClock||screen!=='live'||activeClock.key!==state.key)return
+ const node=$('#stats .clock')
+ if(!node)return
+ const seconds=Math.max(0,Math.ceil((activeClock.end-performance.now())/1000))
+ const text=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+ if(node.textContent!==text)node.textContent=text
+}
+setInterval(paintClock,100)
+document.addEventListener('visibilitychange',paintClock)
 function update(){
  if(!state.s||screen!='live')return
  let {s,labels,left,online,demo,logs}=state
  let room=s.room_view||{}
+ const issue=$('#checkIssue'),details=online&&s.phase==='ready'&&!s.manual?s.check_error:''
+ if(issue.dataset.detail!==(details||'')){
+  issue.dataset.detail=details||'';issue.hidden=!details
+  issue.innerHTML=details?'<strong>'+E(details)+'</strong>'+B(t('重新核对','Recheck'),()=>act('recheck'),'small')+B(t('人工接管','Take over'),()=>act('manual',{on:true,auth}),'small'):''
+ }
+ $('#rejoin').hidden=!!(online||demo||s.closed||!s.error||!s.channel||s.storage)
  const available=online&&!s.closed&&!s.closing
  const roomStatus=({waiting:t('等待准备','Waiting'),ready:t('已准备','Ready'),starting:t('开赛倒计时','Starting'),playing:t('比赛中','Playing'),finished:t('本图结束','Map finished'),aborted:t('本图已中止','Aborted'),closed:t('房间已关闭','Room closed')})[room.status]
  let phase=zh?({lobby:'等候入场',roll:'掷点',choice:'决定顺序',draft:'禁选',ready:'准备',starting:'即将开始',playing:'比赛中',settle:'等待结算',paused:'已暂停',review:'待裁判核实',aborting:'正在中止',done:'比赛结束'})[s.phase]:s.phase
  const status=s.closed?t('房间已关闭','Room closed'):s.closing?t('正在确认关房','Confirming closure'):!online?t('未连接','Offline'):roomStatus||phase
  const shown=room.name||state.room.slice(9)
  if($('#roomname').textContent!==shown)$('#roomname').textContent=shown
- if(available&&state.room_left>0)left=state.room_left
+ if(available&&state.clockNow){
+  const end=room.until>state.clockNow?room.until:s.deadline
+  left=Math.ceil(Math.max(0,(end||0)-state.clockNow))
+  activeClock={key:state.key,end:performance.now()+Math.max(0,(end||0)-state.clockNow)*1000}
+ }
+ const queueText=(s.extra_time||[]).map(([team,sec],i)=>labels[team]+' · '+(i===0&&s.break_pending?t('正在确认','Confirming'):t('待执行','Queued'))+' '+sec+'s')
+ const breaksText=[s.extra_active?labels[s.extra_active]+t(' · 暂停中',' · Timeout'):'',...queueText,s.break_issue].filter(Boolean).join('   /   ')
+ const breaksBox=$('#timeoutQueue')
+ if(breaksBox&&breaksBox.dataset.msg!==breaksText){
+  breaksBox.dataset.msg=breaksText;breaksBox.hidden=!breaksText
+  breaksBox.innerHTML=E(breaksText)+(s.break_issue?B(t('已执行','Served'),()=>act('break_resolve',{decision:'served'}),'small')+B(t('重新排队','Requeue'),()=>act('break_resolve',{decision:'retry'}),'small'):'')
+ }
  if(!available)left=0
  let str='<div class="score">'+(state.q?E(s.key||'Qualifiers')+'　'+s.results.length+' / '+(state.order.length*state.passes)+(s.queue.length?t('　待补 ','　Make-ups ')+s.queue.length:''):E(labels.red)+'<b>'+s.wins.red+'  –  '+s.wins.blue+'</b>'+E(labels.blue))+'</div>'+row(badge(status)+(available&&roomStatus&&roomStatus!==phase?badge(t('流程 · ','Flow · ')+phase):'')+badge(s.channel||'—')+(room.map?badge((room.code||'Map')+' · '+room.map):s.key&&s.phase!='draft'?badge(s.key):'')+(room.mods&&room.mods!=='—'?badge(room.mods):'')+(room.host?badge('Host · '+room.host):'')+(room.mode?badge(room.mode):'')+(left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':'')+(s.manual?badge(t('人工模式','Manual')):'')+E(s.closed?'':s.error||s.call||room.failure||s.reason||''))+(available&&(s.phase=='draft'||s.manual&&s.before=='draft'&&s.phase=='paused')? '<div class="note"><b>'+E(labels[s.turn])+'　'+E(zh?({pick:"选图",ban:"禁图",protect:"保图"})[s.action]:s.action.toUpperCase())+'</b><div class="steps">'+state.legal.map(k=>'<span class="map">'+E(k)+'</span>').join('')+'</div></div>' :'')
  let slots=(s.slots||[]).slice().sort((a,b)=>a.slot-b.slot)
@@ -262,7 +332,7 @@ function update(){
   str=qualifierBoard(phase,left,slots)
   if($('#stats').dataset.qview!==str){$('#stats').innerHTML=str;$('#stats').dataset.qview=str}
  }
- let k=JSON.stringify([s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
+ let k=JSON.stringify([s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
  if(k!=lastControl||!$('#actions').innerHTML){
  lastControl=k
  let cmd=(a,b,x,c='small')=>B(t(a,b),()=>act(x),c)
@@ -274,8 +344,8 @@ function update(){
  $('#actions').innerHTML=row(field(v,'pick','First Pick',labels)+field(v,'ban','First Ban',labels)+B(t('确认先手','Confirm order'),()=>act('order_entry',v),'primary'))
  }
  if(available&&state.privateProtect&&s.phase==='draft'&&s.action==='protect'&&!s.manual){
- const v={code:state.legal[0]},turn=s.turn,step=s.step
- $('#actions').innerHTML=row(field(v,'code',labels[turn]+' · Protect',opts(...state.legal))+B(t('确认 Protect','Confirm Protect'),()=>act('protect_entry',{turn,step,code:v.code}),'primary'))
+ const turn=s.turn,step=s.step
+ $('#actions').insertAdjacentHTML('afterbegin','<div class="protectStrip"><b>Protect</b><strong>'+E(labels[turn])+'</strong>'+B(t('选择保图','Select map'),()=>chooseProtect(turn,step),'primary small')+'</div>')
  }
  $('#amend').innerHTML=s.manual&&!state.q&&s.first?.pick&&s.first?.ban&&!['starting','playing','aborting'].includes(s.phase)&&!['starting','playing'].includes(room.status)?B(t('校对进度','Review progress'),reviewMatch,'primary small'):''
  $('#tools').innerHTML=available&&s.manual&&!s.readonly?manualTools():''
@@ -285,26 +355,43 @@ function update(){
  $('.leaveDesk').hidden=!endedDesk()&&s.phase!=='done'
  if($('header .danger'))$('header .danger').hidden=!available||!!s.readonly
  
- if($('header .danger'))$('header .danger').textContent=s.manual?t('恢复自动','Automate'):t('人工接管','Take over')
+ if($('header .danger'))$('header .danger').textContent=s.resume_requested?t('正在同步 · 取消','Syncing · Cancel'):s.manual?t('恢复自动','Automate'):t('人工接管','Take over')
  }
  drawChat(logs,s)
  if(s.closed){
   if(alerted!==state.key+'closed'){
    alerted=state.key+'closed'
    if($('dialog').open)$('dialog').close()
-   toast(t('房间已关闭','Room closed'))
+   toast(t('房间已关闭','Room closed'),'room-'+state.key)
   }
   return
+ }
+ if(available&&!$('dialog').open){
+  const requests=(state.abortRequests||[]).filter(([at,name])=>state.clockNow-at<45&&!readAborts.has(JSON.stringify([state.key,at,name])))
+  if(requests.length){
+   requests.forEach(([at,name])=>readAborts.add(JSON.stringify([state.key,at,name])))
+   ring();modal(t('玩家请求 !mp abort','Player requested !mp abort'),requests.map(([,name,map])=>[name,map].filter(Boolean).join(' · ')).join('，'));return
+  }
  }
  if(state.q){
   if(s.phase!=='done'&&$('dialog').dataset.done==='yes'){$('dialog').close();delete $('dialog').dataset.done}
   alertQualifier()
   if(s.phase!=='done')return
  }
+ const reason=!state.q&&!s.resume_requested&&(!s.unbound_play||s.unbound_play.requested)&&(s.handoff_error||((s.phase==='review'||s.pending_review_change)&&s.reason))
+ if(reason&&available){
+  const key=state.key+'|'+s.attempt+'|'+reason
+  if(alerted!==key&&!$('dialog').open){
+   alerted=key;ring()
+   const canReview=!['starting','playing'].includes(room.status)&&s.first?.pick&&s.first?.ban
+   modal(t('需要核对','Review needed')+' · '+(s.key||s.channel||''),reason+(s.check_error?'\n'+s.check_error:''),canReview?async()=>{if(!state.s.manual)await act('manual',{on:true,auth});reviewMatch()}:null)
+  }
+  return
+ }
  let alertKey=state.key+(s.call||s.phase)
- if(alerted!=alertKey&&!$('dialog').open){alerted=alertKey;if(s.phase=='done'&&available&&!s.manual){if(state.q){$('dialog').dataset.done='yes';$('dialog').addEventListener('close',()=>delete $('dialog').dataset.done,{once:true})}modal(t('比赛结束','Match complete'),t('确认后关闭房间。','Confirm to close the room.'),()=>act('close'))}else if(s.call){ring();modal(t('需要裁判','Referee requested'),s.call)}}
+ if(alerted!=alertKey&&!$('dialog').open){alerted=alertKey;if(s.phase=='done'&&available&&!s.manual){if(state.q){$('dialog').dataset.done='yes';$('dialog').addEventListener('close',()=>delete $('dialog').dataset.done,{once:true})}modal(t('比赛结束','Match complete'),t('确认后关闭房间。','Confirm to close the room.'),()=>act('close'))}else if(s.call){ring();modal(s.dc_detail===s.call?t('玩家掉线','Player Disconnected'):t('需要裁判','Referee requested'),s.call)}}
 }
-window.addEventListener('pywebviewready',async()=>{await run(boot);setInterval(async()=>{if(!busy&&state.s&&!state.s.closed)try{let x=await api('state');if(!busy&&x.s&&state.key===x.key){state=x;if(screen=='live')update();else if(x.q&&!x.s.closed&&(x.s.call||!x.online))alertQualifier();else if(x.s.closed){draw(true);toast(t('房间已关闭','Room closed'))}}}catch(e){toast(e.message)}},250)})
+window.addEventListener('pywebviewready',async()=>{await run(boot);setInterval(pollRooms,400)})
 
 
 function mpLink(){
@@ -323,7 +410,7 @@ async function copyMP(){
   try{ok=document.execCommand('copy')}finally{box.remove()}
   if(!ok)return modal(t('MP 链接','MP link'),url)
  }
- toast(t('已复制 MP 链接','MP link copied'))
+ toast(t('已复制 MP 链接','MP link copied'),'copy')
 }
 function linkedText(text){
  let html='',offset=0
@@ -427,12 +514,45 @@ function reviewMatch(){
  return '<div class="reviewRow"><select aria-label="Team" data-col="2">'+options(sides,team)+'</select><b class="'+kind+'">'+(tb?'TB':kind)+'</b><select aria-label="Map" data-col="0">'+options({'':'—',...(tb?{TB:'TB'}:maps),...(kind==='pick'?{}:{'-':t('跳过','Skip')})},code)+'</select>'+(kind==='pick'?'<select aria-label="Winner" data-col="1">'+options({'':t('未决','Pending'),...sides},winner)+'</select>':'')+'</div>'
  }).join('')+'</div>'+(timed?'<label class="check"><input id="cancelExtra" type="checkbox">'+t('若进度发生变化，取消剩余暂停','Cancel remaining timeouts if progress changes')+'</label>':'')+
  '<p id="planNext"></p><footer>'+B(t('取消','Cancel'),()=>d.close())+'<button class="primary" id="acceptReview" disabled>'+t('确认校对','Apply')+'</button></footer>'
- const payload=()=>({rows,revision:reviewVersion,cancelTime:!!$('#cancelExtra')?.checked})
+ d.querySelector('footer').insertAdjacentHTML('beforebegin','<label class="check"><input type="checkbox" id="publishChanges">'+t('确认后在房间公布修改结果','Announce changes in the room')+'</label>')
+ const payload=()=>({rows,publish:!!$('#publishChanges')?.checked,revision:reviewVersion,cancelTime:!!$('#cancelExtra')?.checked})
  const btn=$('#acceptReview'),next=$('#planNext')
  async function preview(){
   const id=++seq
   valid=false;btn.disabled=true
-  const count=k=>rows.filter(v=>v[1]===k).length
+  const used=new Set(),protectedMaps=new Set(),wins={red:0,blue:0},history={},goal=Math.floor(state.bo/2)+1
+ const limits=state.limits||{}
+ let complete=true
+ d.querySelectorAll('.reviewRow').forEach((node,i)=>{
+  const tb=i===draft.length,kind=tb?'pick':draft[i].slice(0,-1),r=rows[i],side=r[2]
+  const field=node.querySelector('[data-col="0"]'),winner=node.querySelector('[data-col="1"]')
+  const over=Math.max(wins.red,wins.blue)>=goal,atTB=wins.red===goal-1&&wins.blue===goal-1
+  node.hidden=over||(tb&&(!complete||!atTB))
+  if(node.hidden){r[0]=r[1]='';field.value='';if(winner)winner.value='';return}
+  const previous=history[side+kind]??=[]
+  const remaining=pool.filter(k=>k!=='TB'&&!used.has(k))
+  const legal=remaining.filter(k=>{
+   if(kind!=='pick'&&protectedMaps.has(k))return false
+   const group=k.slice(0,2)
+   if(kind==='protect')return true
+   const n=kind==='ban'?(group==='NM'?limits.nm_ban:limits.ban_limit):(group==='NM'?limits.nm_limit:limits.pick_limit)
+   if(kind==='ban'&&limits.protect_group&&remaining.filter(v=>v.startsWith(group)).length===1)return false
+   return !n||(kind==='ban'?previous.filter(v=>v===group).length<n:previous.length<n||previous.slice(-n).some(v=>v!==group))
+  })
+  if(tb){r[0]='TB';field.disabled=true;node.querySelector('[data-col="2"]').disabled=true}
+  else if(r[0]&&r[0]!=='-'&&!legal.includes(r[0]))r[0]=r[1]=''
+  field.innerHTML=options(tb?{TB:'TB'}:{'':'—',...opts(...legal),...(kind==='pick'?{}:{'-':t('跳过','Skip')})},r[0])
+  if(r[0]&&r[0]!=='-'){
+   (kind==='protect'?protectedMaps:used).add(r[0]);previous.push(r[0].slice(0,2))
+  }
+  if(winner){
+   if(!r[0])r[1]=''
+   winner.disabled=!r[0];winner.value=r[1]
+   if(complete&&r[1])wins[r[1]]++
+  }
+  if(!r[0]||(winner&&!r[1]))complete=false
+ })
+ const count=k=>wins[k]
   $('#liveWins').textContent=labels.red+'   '+count('red')+' – '+count('blue')+'   '+labels.blue
   try{
    const a=await api('review_preview',payload())
@@ -451,12 +571,104 @@ function reviewMatch(){
    if(index>=0){
     let col=+e.target.dataset.col
     rows[index][col]=e.target.value
-    if(col===0&&!e.target.value){rows[index][1]='';const w=e.target.closest('.reviewRow').querySelector('[data-col="1"]');if(w)w.value=''}
+    if(col===0){rows[index][1]='';const w=e.target.closest('.reviewRow').querySelector('[data-col="1"]');if(w)w.value=''}
    }
    preview()
  }
  d.addEventListener('close',()=>d.onchange=null,{once:true})
  btn.onclick=()=>run(async()=>{if(!valid)return;await act('review_apply',payload());d.close();toast(t('已校对，仍为人工接管','Progress saved · Manual control'))})
  d.showModal();preview()
+}
+let roomList=[],roomSignature='',polling=false
+const roomDrafts=new Map(),roomAlerts=new Map()
+function stashRoom(){
+ if(screen==='live'&&state.key&&$('#command'))roomDrafts.set(state.key,$('#command').value)
+}
+async function switchRoom(key){
+ stashRoom()
+ const x=await window.pywebview.api.dispatch('state',{_desk:key}).then(r=>{if(!r.ok)throw Error(r.error);return r.data})
+ if(!x.s)return
+ state=x;lastControl=lastLog='';alerted=''
+ go('live')
+ $('#command').value=roomDrafts.get(key)||''
+ drawRooms()
+}
+function drawRooms(){
+ const bar=$('#roomTabs')
+ if(!bar)return
+ const sig=JSON.stringify([roomList,screen,state.key,zh])
+ if(sig===roomSignature)return
+ roomSignature=sig
+ bar.hidden=!roomList.length||screen==='login'
+ bar.replaceChildren()
+ for(const item of roomList){
+ const b=document.createElement('button')
+ b.className=(screen==='live'&&state.key===item.key?'current ':'')+(item.error?'attention':'')
+ b.textContent=(item.error?'! ':item.closed?'✓ ':item.manual?'Ⅱ ':'')+(item.q?item.name.replace(/^(.*?): .*\(Lobby (.+)\)$/,'$1 · $2'):item.name.split(': ').at(-1))
+ b.title=item.name+' · '+(item.channel||'')+' · '+(item.error||item.phase)
+ b.setAttribute('aria-label',b.title)
+ b.setAttribute('aria-pressed',String(screen==='live'&&state.key===item.key))
+ b.onclick=()=>run(()=>switchRoom(item.key))
+ bar.append(b)
+ }
+ const plus=document.createElement('button')
+ plus.textContent='＋';plus.title=t('打开其他比赛','Open another match')
+ plus.onclick=()=>run(()=>{stashRoom();go('home')})
+ bar.append(plus)
+}
+async function loadRooms(){
+ const next=await api('rooms')
+ if(!Array.isArray(next))return
+ roomList=next
+ for(const a of next){
+ if(a.error&&roomAlerts.get(a.key)!==a.error&&(screen!=='live'||state.key!==a.key)){
+ ring();toast(a.name+' · '+a.error,'room-'+a.key)
+ }
+ roomAlerts.set(a.key,a.error)
+ }
+ drawRooms()
+}
+async function pollRooms(){
+ if(busy||polling||!db)return
+ polling=true
+ try{
+ await loadRooms()
+ if(busy||!state.s||state.s.closed)return
+ const current=state.key,x=await api('state')
+ if(!busy&&x.s&&state.key===current&&current===x.key){
+ state=x
+ if(screen==='live')update()
+ else if(x.s.closed){draw(true);toast(t('房间已关闭','Room closed'),'room-'+state.key)}
+ }
+ }catch(e){if(state.s)toast(e.message)}finally{polling=false}
+}
+function manualMap(){
+ const box=$('dialog')
+ box.innerHTML='<h2>'+t('切图','Set map')+'</h2>'+['NM','HD','HR','DT','FM','TB'].map(k=>row(state.pool.filter(code=>code.startsWith(k)).map(code=>B(code,async()=>{box.close();await act('manual_map',{code})},'small')).join(''),'gap')).join('')+'<footer>'+B(t('取消','Cancel'),()=>box.close())+'</footer>'
+ box.showModal()
+}
+function chooseProtect(turn,step){
+ const d=$('dialog'),desk=state.key
+ let code=''
+ d.classList.add('protectWindow')
+ d.addEventListener('close',()=>d.classList.remove('protectWindow'),{once:true})
+ const groups=['NM','HD','HR','DT','FM'].map(group=>{
+  const list=state.pool.filter(v=>v.startsWith(group))
+  if(!list.length)return ''
+  return '<div class="protectGroup"><b>'+group+'</b><div>'+list.map(v=>'<button data-map="'+E(v)+'" aria-pressed="false" '+(state.legal.includes(v)?'':'disabled')+'>'+E(v)+'</button>').join('')+'</div></div>'
+ }).join('')
+ d.innerHTML='<h2>Protect</h2><strong class="protectTeam">'+E(state.labels[turn])+'</strong>'+groups+'<footer><button class="plain" id="backProtect">'+t('取消','Cancel')+'</button><b id="pickedProtect">—</b><button id="submitProtect" class="primary" disabled>'+t('确认 Protect','Confirm Protect')+'</button></footer>'
+ const submit=$('#submitProtect')
+ for(const b of d.querySelectorAll('[data-map]'))b.onclick=()=>{
+  code=b.dataset.map
+  for(const el of d.querySelectorAll('[data-map]'))el.setAttribute('aria-pressed',String(el===b))
+  $('#pickedProtect').textContent=code;submit.disabled=false
+ }
+ $('#backProtect').onclick=()=>d.close()
+ submit.onclick=()=>run(async()=>{
+  if(desk!==state.key||state.s.step!==step||state.s.turn!==turn||!state.legal.includes(code)){d.close();throw Error(t('房间进度已变化','Room changed'))}
+  d.close();await act('protect_entry',{turn,step,code})
+ })
+ d.showModal()
 }
 

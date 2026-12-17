@@ -28,7 +28,38 @@ def encode(p):
 
 def digest(p):return hashlib.sha256(encode(clean(p))).hexdigest()
 
-def exchange(repo,profiles,base,upload=None,profile=None):
+VERSION="1.2"
+PARTS=("games","pools","rules")
+POOL={"pool","lists","factors","hdFactors","qualFM","ez"}
+ROSTER={"room","rosters","red","blue","redName","blueName","mult","fixtures","entries","active"}
+def section(p,part):
+    keys=POOL if part=="pools" else ROSTER if part=="games" else None
+    root={k:v for k,v in p.items() if (k in ("bank","games") if part=="games" else part=="rules" and k not in ("games","bank","stages","current"))}
+    root["stages"]=[{k:v for k,v in s.items() if k=="sid" or (k in keys if keys else k not in POOL|ROSTER)} for s in p["stages"]]
+    return root
+
+def merge(dst,src,parts):
+    if set(parts)==set(PARTS):return src
+    if not dst:raise ValueError("首次同步请全选 / First sync needs all sections")
+    a={s["sid"]:s for s in dst["stages"]}
+    b={s["sid"]:s for s in src["stages"]}
+    if set(a)!=set(b) or any(a[k].get("q")!=b[k].get("q") for k in a):
+        raise ValueError("阶段不一致，请先完整同步 / Stage mismatch")
+    result={**dst,"stages":[dict(v) for v in dst["stages"]]}
+    for part in parts:
+        subset=section(src,part)
+        stages={s["sid"]:s for s in subset.pop("stages")}
+        result.update(subset)
+        for st in result["stages"]:
+            keys=POOL if part=="pools" else ROSTER if part=="games" else set(st)-POOL-ROSTER
+            sid=st["sid"]
+            for k in keys:st.pop(k,None)
+            st.update(stages[sid])
+    return result
+
+def exchange(repo,profiles,base,upload=None,profile=None,parts=None,accept=None):
+    parts=PARTS if parts is None else parts
+    if not parts or not set(parts)<=set(PARTS):raise ValueError("请选择同步内容 / Select sections")
     if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_][A-Za-z0-9_.-]*",repo):raise ValueError("GitHub: owner/repo")
     path="repos/"+repo
     if api(path)["private"] is not True:raise ValueError("仅支持私有仓库 / Private repositories only")
@@ -39,6 +70,8 @@ def exchange(repo,profiles,base,upload=None,profile=None):
         if file["size"]>950000:raise ValueError("autoref.json too large")
         data=json.loads(base64.b64decode(file["content"]))
         if data.get("format")!="AutoRef/1":raise ValueError("Invalid autoref.json")
+        version=str(data.get("version","legacy"))
+        if version!=VERSION and accept!=version:raise ValueError("VERSION|"+version[:32])
         for p in data["profiles"]:
             if not isinstance(p["id"],str) or not p["id"] or p["id"] in remote or not p["stages"] or not isinstance(p["name"],str):raise ValueError("Invalid profile")
             remote[p["id"]]=clean(p)
@@ -48,21 +81,40 @@ def exchange(repo,profiles,base,upload=None,profile=None):
     if not upload and not remote:raise ValueError("仓库内没有赛事 / No tournament found")
     local={p["id"]:p for p in profiles}
     revisions=dict(base)
+    granular=target in remote and target in local and (set(parts)!=set(PARTS) or
+        (target not in base and any(target+":"+k in base for k in PARTS)))
+    if granular:
+        for part in parts:
+            key=target+":"+part
+            lh=digest(section(local[target],part))
+            rh=digest(section(remote[target],part))
+            prev=base.get(key)
+            if lh!=rh and (rh if upload else lh)!=prev:
+                if not upload and rh==prev:continue
+                raise ValueError("本地和远端版本不一致 / Conflict: "+part)
+            revisions[key]=rh if not upload else lh
+        if upload:local[upload]=merge(remote[upload],clean(local[upload]),parts)
+        else:remote[target]=merge(local[target],remote[target],[k for k in parts if digest(section(remote[target],k))!=base.get(target+":"+k)])
+    elif set(parts)!=set(PARTS):
+        raise ValueError("首次同步请全选 / First sync needs all sections")
     if upload:
         item=local[upload]
-        if upload in remote and digest(remote[upload]) not in (base.get(upload),digest(item)):
+        if not granular and upload in remote and digest(remote[upload]) not in (base.get(upload),digest(item)):
             raise ValueError("远端有新版本，请先更新 / Pull changes first")
         remote[upload]=clean(item)
-        payload=encode(dict(format="AutoRef/1",profiles=list(remote.values())))
+        payload=encode(dict(version=VERSION,format="AutoRef/1",profiles=list(remote.values())))
         if len(payload)>950000:raise ValueError("autoref.json too large")
         body=dict(message="Update AutoRef profile",content=base64.b64encode(payload).decode())
         if file:body["sha"]=file["sha"]
         api(endpoint,body)
-        revisions[upload]=digest(item)
+        if set(parts)==set(PARTS):
+            revisions[upload]=digest(item)
+            for part in PARTS:revisions[upload+":"+part]=digest(section(clean(item),part))
+        else:revisions.pop(upload,None)
     else:
         for key,item in remote.items():
             new=digest(item)
-            if key in local and digest(local[key])!=new:
+            if not granular and key in local and digest(local[key])!=new:
                 if base.get(key)==new:continue
                 if base.get(key)!=digest(local[key]):raise ValueError("本地和远端均有修改，已停止同步 / Conflict: "+item["name"])
             if key not in local or digest(local[key])!=new:
@@ -78,6 +130,9 @@ def exchange(repo,profiles,base,upload=None,profile=None):
                         for v in row.get("fixtures",[]):
                             if v["id"] in scores:v["score"]=scores[v["id"]]
                 local[key]=item
-            revisions[key]=new
-    return list(local.values()),revisions
+            if set(parts)==set(PARTS) and not granular:
+                revisions[key]=new
+                for part in PARTS:revisions[key+":"+part]=digest(section(item,part))
+            else:revisions.pop(key,None)
+    return (profiles if upload else list(local.values())),revisions
 

@@ -71,6 +71,8 @@ def plan(r,d):
         check(d.get("cancelTime") is True,"进度改变将取消待用暂停，请确认 / Confirm cancellation of pending timeouts")
         p.pop("extra_active",None)
         p.pop("extra_time",None)
+        for k in list(p):
+            if k.startswith("break_"):p.pop(k,None)
     if not same:p.pop("replay_ids",None)
     if target[0]=="draft":
         check(not p.get("lost_"+target[1]+"s",{}).get(target[2]),"迟到判罚未处理，请先核对 / Pending late penalty")
@@ -78,7 +80,7 @@ def plan(r,d):
         check(shadow.legal(),"无合法图 / No legal options")
     if target[0]=="ready":p["key"]=target[1]
     p.update(phase="paused",before=target[0],left=s.get("left",0) if same else 0,deadline=0,manual=True,review_seq=s.get("review_seq",0)+1,
-             resume_target=None if same else list(target),scores={},lineup={},incident=[],forced=False,reason="",ready_check=False)
+             resume_target=None if same and not s.get("resume_target") else list(target),scores={},lineup={},incident=[],forced=False,reason="",ready_check=False)
     for k in ("call","reload_map","ref_order","rewound","forfeit","winner","start_sent","needs_sync"):p.pop(k,None)
     return p,dict(wins=p["wins"],target=target,same=same,queued=p.get("extra_time",[]),active=p.get("extra_active"),left=p["left"])
 
@@ -90,7 +92,7 @@ def apply(r,d):
     for k in ("aliases","bindings","display_names","room_view"):
         if k in s:p[k]=s[k]
     s.update(p)
-    for k in ("call","reload_map","ref_order","rewound","forfeit","winner","start_sent","needs_sync","extra_time","extra_active","replay_ids"):
+    for k in ("call","reload_map","ref_order","rewound","forfeit","winner","start_sent","needs_sync","extra_time","extra_active","break_issue","break_pending","break_end","break_sent","break_finished","replay_ids"):
         if k not in p:s.pop(k,None)
     r.snapshot=r.deferred=None
     r.record(["corrected",summary])

@@ -206,7 +206,7 @@ class Qualifiers(Groups,Engine):
             first=nick if known else nick+" · 待核实 / Unverified"
             already=first in self.s.get("requests",[])
             self.call_ref(first)
-            if not already:self.acknowledge(nick)
+            if not already and not self.s.get("manual"):self.acknowledge(nick)
             return
         if not self.s.get("call"):super().player(nick,msg)
 
@@ -237,6 +237,7 @@ class Qualifiers(Groups,Engine):
 
     def inspect(self,purpose):
         if self.s.get("manual") or self.s.get("call"):return
+        if self.defer_query(purpose):return
         if self.snapshot:
             if purpose=="short" or self.deferred!="short":self.deferred=purpose
             return
@@ -412,8 +413,7 @@ class Qualifiers(Groups,Engine):
             self.deferred=None
 
     def correct(self,a):
-        return (a.get("id")==self.pool.get(self.s["key"]) and a.get("mods")==set(self.mods()) and
-                a.get("mode")=="teammode:headtohead,wincondition:"+("scorev2" if self.c.get("score",3)==3 else "score"))
+        return not self.differences(a)
 
     def eligible(self,rows,short):
         ids={v["uid"] for v in rows.values()}
@@ -467,7 +467,7 @@ class Qualifiers(Groups,Engine):
                 if n in s["lineup"] and n not in s["scores"]:
                     self.whisper(n,"本局结束后会重新邀请。若未记录成绩，常规图打完后安排补图。","You'll receive a new invite after this map. If your score is missing, you can replay the map after the pool.","dc")
         if " joined in slot " in msg and p in ("starting","playing","settle") and not s.get("makeup") and not s.get("call"):
-            s["scheduled_query"]=self.clock()+0.35
+            s["scheduled_query"]=self.clock()+1.5 if getattr(self,"live",False) else self.clock()+0.35
         if " joined in slot " in msg:
             who=norm(msg.split(" joined in slot ")[0])
             s.get("dc_notices",{}).pop(who,None)

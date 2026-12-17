@@ -1,4 +1,4 @@
-const columnsFor=q=>q?['NM','HD','HR','DT',...(g?.qualFM?['FM']:[])]:['NM','HD','HR','DT','FM','TB']
+const columnsFor=(q,fm=g?.qualFM)=>q?['NM','HD','HR','DT',...(fm?['FM']:[])]:['NM','HD','HR','DT','FM','TB']
 function mapId(raw){
  const text=raw.trim()
  if(!text)return ''
@@ -63,7 +63,7 @@ function pasteBlock(matrix,q,text,r=0,c=0){
  return out
 }
 function idLines(raw){
- return raw.split(/\r?\n/).map(s=>s.trim().replace(/^\|\s*|\s*\|$/g,'').replace(/^\*\*|\*\*$/g,'')).filter(s=>s&&!/^:?-{3,}:?$/.test(s))
+ return String(raw??'').split(/\r?\n/).map(s=>s.trim().replace(/^\|\s*|\s*\|$/g,'').replace(/^\*\*|\*\*$/g,'')).filter(s=>s&&!/^:?-{3,}:?$/.test(s))
 }
 function readLists(lists,q){
  let matrix=[]
@@ -86,6 +86,7 @@ function poolEditor(){
   try{g.lists=listValues(parsePool(g.pool,g.q),g.q)}
   catch(e){return card(t('旧图池格式异常','Invalid legacy pool'),note(e.message)+field(g,'pool','TXT','area','',refresh))}
  }
+ for(const k of mods)g.lists[k]??=''
  let selected="NM"
  function replace(matrix){
   g.pool=poolText(matrix,g.q)
@@ -145,7 +146,7 @@ function poolEditor(){
  '<div class="pool-edit">'+mods.map(box).join('')+'</div>')
 }
 function poolStatus(){
- let count=g.pool.split('\n').filter(x=>/^\d+$/.test(x)).length
+ let count=(g.pool||'').split('\n').filter(x=>/^\d+$/.test(x)).length
  let need=g.q?1:2*g.actions.filter(k=>k!='protect').length+1
  return g.pool=='!invalid'?t('请修正 ID','Check IDs'):count+t(' 张 · 至少 ',' maps · min ')+need
 }

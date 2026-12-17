@@ -24,7 +24,7 @@ class Notice:
 
 
 class Link:
-    def __init__(self, nick, password, make, channel):
+    def __init__(self, nick, password, make, channel, *, start=True):
         self.events = queue.Queue()
         self.out = queue.Queue()
         self.urgent = queue.Queue()
@@ -39,7 +39,7 @@ class Link:
         self.make = make
         self.joined = False
         self.valid=lambda msg: True
-        threading.Thread(target=self.run, args=(password,), daemon=True).start()
+        if start:threading.Thread(target=self.run, args=(password,), daemon=True).start()
 
     def discard_pending(self):
         # Same lock as dequeue + write. No pre-takeover command can leak on resume.

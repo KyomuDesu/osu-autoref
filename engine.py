@@ -1,5 +1,6 @@
 import re
 import secrets
+import breaks
 import time
 from schedule import Scheduled,room_summary
 from makeup import Makeups
@@ -54,6 +55,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.last_query=0
         self.pending_calls={}
         self.alert=lambda who:None
+        self.next_hint=0
+        self.abort_requests=set()
+        self.local_alerts=[]
         self.init_schedule()
         self.init_makeups()
         self.force_until=0
@@ -120,6 +124,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             s["phase"]=s["before"]
             self.arm(max(0.1,s.get("left",0)-(self.clock()-s.pop("ref_at",self.clock()))) if s.get("left") else 0)
             self.poll_at=self.clock()
+            breaks.restore(self)
             return
         self.resume()
 
@@ -178,7 +183,11 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                     self.select(s["key"])
                 else:
                     left=s.get("left",0)
-                    if s["phase"]=="settle": left=max(1,left)
+                    if s["phase"]=="settle":
+                        if not self.q and s["lineup"] and s["scores"].keys()==s["lineup"].keys() and not s["incident"]:
+                            self.finish()
+                            return
+                        left=max(1,left)
                     if s["phase"] in ("draft","ready"):
                         remaining=s.get("room_view",{}).get("until",0)-self.clock()
                         if remaining>0: left=remaining
@@ -191,6 +200,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             elif s["phase"] in ("starting","aborting"):
                 self.arm(15)
             self.poll_at=self.clock()+1
+            breaks.restore(self)
 
     def short_start(self):
         s=self.s
@@ -236,7 +246,16 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         else:
             self.send("Waiting for full roster and Ready. Use !timeout for a break or !ref for help.")
 
+    def defer_query(self,purpose):
+        if not getattr(self,"live",False) or self.preview or purpose not in ("begin","sync","start","arrival"):return False
+        if self.snapshot and self.snapshot.get("purpose")==purpose and self.clock()-self.last_query<8:return True
+        if self.last_query and self.clock()-self.last_query<3:
+            if purpose!="sync" or not self.deferred:self.deferred=purpose
+            return True
+        return False
+
     def inspect(self,purpose):
+        if self.defer_query(purpose):return
         if not self.preview and (self.snapshot and self.clock()-self.last_query<25 or purpose=='sync' and self.last_query and self.clock()-self.last_query<6):
             if not self.snapshot or self.snapshot["purpose"]!=purpose or purpose=="begin" and self.scheduled(): self.deferred=purpose
             return
@@ -304,7 +323,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.announce()
         prefix="Current Mappool: "
         line=prefix
-        for k in options:
+        for k in self.pool:
+            if k=="TB" or k in s["used"]:continue
             if len(line)>315:
                 self.send(line.strip())
                 line=prefix
@@ -337,6 +357,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.advance()
 
     def select(self,k):
+        self.s.pop("check_error",None)
+        self.check_backoff=0
+        self.last_check=None
         if not self.q and self.opt.get("lock_replay") and self.s.get("key")==k and self.s.get("lineup"):
             self.s["replay_ids"]=sorted(v["uid"] for v in self.s["lineup"].values())
         elif self.s.get("key")!=k:self.s.pop("replay_ids",None)
@@ -345,6 +368,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.s.update(ready_check=False,warned=False,incident=[],started=0,forced=False,extended=False,attempt=self.s.get("attempt",0)+1)
         if k=="TB": self.announce(True)
         super().select(k)
+        from messages import fm_notice
+        for notice in fm_notice(self,k):
+            if self.q and hasattr(self,"tell"):self.tell(None,notice.removeprefix("[AutoRef] "),"notice")
+            else:self.send(notice)
         self.poll_at=self.clock()+(2 if self.s["makeup"] else 90)
 
     def remaining(self):
@@ -391,12 +418,91 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             self.send("!mp timer "+str(max(1,round(s["left"]))))
         self.poll_at=self.clock()+2
 
+    def passive_next(self):
+        # Move only the local cursor. No timers, chat, map changes or penalties.
+        s=self.s
+        draft=self.c["draft"].split()
+        if max(s["wins"].values())>self.c["bo"]//2:
+            target=["done",max(s["wins"],key=s["wins"].get)]
+        elif s["step"]>=len(draft):
+            target=["ready","TB"]
+            s["key"]="TB"
+        else:
+            token=draft[s["step"]]
+            action=token[:-1]
+            first=s["first"][action]
+            turn=first if token[-1]=="A" else OTHER[first]
+            target=["draft",action,turn]
+            s.update(action=action,turn=turn)
+        s.update(phase="paused",before=target[0],resume_target=target,left=0,paused_by="ref",lineup={},scores={},incident=[])
+        for k in ("reload_map","extra_active","replay_ids","check_error"):s.pop(k,None)
+        self.last_check=None
+
+    def passive_result(self):
+        s=self.s
+        if self.q or s.get("pending_review_change") or s.get("before")!="settle":return
+        if not s["lineup"] or s["lineup"].keys()!=s["scores"].keys() or s["incident"]:return
+        totals,players=self.score_details()
+        if totals["red"]==totals["blue"]:return
+        winner=max(totals,key=totals.get)
+        s["wins"][winner]+=1
+        s["results"].append(dict(key=s["key"],id=self.pool[s["key"]],totals=totals,players=players))
+        self.record(["manual result",s["key"],winner])
+        self.passive_next()
+
+    def hint(self,text):
+        now=self.clock()
+        if self.s.get("manual") or self.s.get("call") or now<self.next_hint:return
+        self.next_hint=now+3
+        self.send(text)
+
+    def listen(self,nick,msg,refs):
+        s=self.s
+        text=msg.strip().lower()
+        name=norm(nick)
+        if (s.get("closed") or s.get("readonly") or s["phase"]=="done" or not text
+                or text.startswith(("!","[autoref]")) or name in refs):return
+        if not (name in self.names or name in s.get("lineup",{}) or
+                any(norm(v.get("name",""))==name for v in s.get("slots",[]))):return
+        if re.search(r"(?<![a-z0-9_])abort(?![a-z0-9_])",text):
+            key=(s.get("started"),s.get("key"),len(s["results"]),name)
+            if key not in self.abort_requests:
+                self.abort_requests.add(key)
+                self.local_alerts.append([self.clock(),nick,s.get("key")])
+                self.local_alerts=self.local_alerts[-16:]
+                self.record(["abort request",nick,s.get("key")])
+            return
+        zh=self.c.get("lang")=="zh"
+        if re.search(r"(?<![!a-z0-9_])timeout(?![a-z0-9_])",text):
+            self.hint("输入 !timeout 申请暂停。" if zh else "Type !timeout to request a timeout.")
+        elif any(re.search(r"(?<![a-z0-9_-])"+re.escape(n).replace("_","[ _]")+r"(?![a-z0-9_-])",text)
+                 for n in refs if n):
+            self.hint("输入 !ref 呼叫裁判。" if zh else "Type !ref to call a referee.")
+
     def player(self,nick,msg):
         s=self.s
         if s.get("manual"):
+            if self.q or s["phase"]!="paused" or s.get("before")!="draft" or s.get("pending_review_change"):return
+            action=s["action"]
+            if action=="protect" and self.c.get("protect_first")=="private":return
+            t=self.captain(nick)
+            if not t and action in ("pick","ban") and self.opt.get("team_"+action):
+                t=next((side for side,ids in self.teams.items() if self.names.get(norm(nick)) in ids),None)
+            if not msg.strip().lower().startswith(action+" "):return
+            code=msg.strip().lower().removeprefix(action+" ").upper()
+            if t!=s["turn"] or code not in self.legal():return
+            s["log"].append([t,action,code])
+            s["protected" if action=="protect" else "used"].append(code)
+            s["step"]+=1
+            self.record(["manual draft",t,action,code])
+            if action=="pick":
+                s.update(before="ready",key=code,resume_target=["ready",code],lineup={},scores={},incident=[])
+            else:self.passive_next()
             return
         msg=msg.strip().lower()
         if msg in ("!ref","!timeout") and norm(nick) not in self.names:
+            prior=self.pending_calls.get(norm(nick))
+            if prior and prior[0]==msg and self.clock()-prior[1]<3:return
             if len(self.pending_calls)<16:
                 self.pending_calls[norm(nick)]=(msg,self.clock(),s["phase"])
                 if not self.snapshot:
@@ -408,7 +514,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s.get("call"):
             return
         t=self.captain(nick)
-        if not t and not self.q and ((s["phase"]=="draft" and s.get("action")=="pick" and self.opt.get("team_pick")) or (msg=="!timeout" and self.opt.get("team_timeout"))):
+        if not t and not self.q and ((s["phase"]=="draft" and s.get("action") in ("pick","ban") and self.opt.get("team_"+s["action"])) or (msg=="!timeout" and self.opt.get("team_timeout"))):
             t=next((side for side,ids in self.teams.items() if self.names.get(norm(nick)) in ids),None)
         if self.q:
             uid=self.names.get(norm(nick))
@@ -421,10 +527,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         counts=s["counts"]
         if msg=="!timeout" and (p in ("draft","ready") or (p=="lobby" and self.q)):
             if not self.q and p=="ready" and s.get("key")=="TB" and self.opt.get("no_tb_timeout"):
-                self.send("TB | Timeouts disabled.")
+                self.hint("TB | Timeouts disabled.")
                 return
             if self.scheduled():
-                self.send("Timeouts do not extend check-in. Use !ref for assistance.")
+                self.hint("Timeouts do not extend check-in. Use !ref for assistance.")
                 return
             if not self.q and p=="draft" and s["action"]=="protect" and self.c.get("protect_first")=="private":return
             if not self.q and s.get("deadline") and not self.remaining():
@@ -434,7 +540,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             token=f"{team}:{'entry' if p=='lobby' else len(s['results'])}"
             if s["makeup"]:token+=":makeup:"+str(s["makeup"]["index"])
             if counts.get(t,0)>=self.opt["pause_count"] or counts.get(token,0)>=self.opt["per_game"]:
-                self.send("Timeout unavailable.")
+                self.hint("Timeout unavailable.")
                 return
             counts[t]=counts.get(t,0)+1
             counts[token]=counts.get(token,0)+1
@@ -442,9 +548,13 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 self.pause(t,self.opt["pause_seconds"])
             else:
                 queue=s.setdefault("extra_time",[])
+                immediate=not (self.remaining() or queue or s.get("extra_active") or s.get("break_pending"))
                 queue.append([t,self.opt["pause_seconds"]])
+                if immediate:
+                    breaks.due(self)
+                    return
                 self.send(self.label(t)+(f" 的暂停已排队，当前计时结束后依次追加 {queue[-1][1]} 秒。" if self.c.get("lang")=="zh" else f" | Timeout queued. {queue[-1][1]}s will be added after the current timer."))
-                if not s.get("deadline"):self.expire()
+                if not s.get("deadline") and not s.get("break_issue"):self.expire()
             return
         if p=="paused":
             return
@@ -485,6 +595,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                     nxt=next(k for k in s["deciders"] if k not in s["first"])
                     self.send(order_prompt(self.label(s["deciders"][nxt]),nxt))
             return
+        if p=="draft" and (s.get("extra_time") or s.get("extra_active") or s.get("break_issue")):return
         if p=="draft" and s["action"]=="protect" and self.c.get("protect_first")=="private":return
         if p=="draft" and t==s["turn"]:
             if re.fullmatch(r"(nm|hd|hr|dt|fm)[1-9][0-9]*",msg):
@@ -502,7 +613,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 options=self.legal()
                 if m[1].upper() not in options:
                     from messages import draft_rejection
-                    self.send(draft_rejection(self,m[1].upper(),options))
+                    self.hint(draft_rejection(self,m[1].upper(),options))
                     return
         super().player(nick,msg)
 
@@ -525,13 +636,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.arm(0)
         if p in ("draft","ready") and not self.q:
             s.pop("extra_active",None)
-            if s.get("extra_time"):
-                team,sec=s["extra_time"].pop(0)
-                s["extra_active"]=team
-                self.arm(sec)
-                self.send(f"!mp timer {sec}")
-                self.send(self.label(team)+f" | Timeout · {sec}s")
-                return
+            s.pop("break_end",None)
+            if breaks.due(self):return
         if p=="roll": self.auto_roll()
         elif self.q and p=="ready" and s["makeup"]:
             s["left"]=0
@@ -585,6 +691,16 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s.get("manual"):
             return False
         now=self.clock()
+        if not self.q and s.get("break_pending"):
+            if now-s["break_pending"][2]>15 and not self.waiting:breaks.fail(self)
+            return False
+        if not self.q and s.get("break_issue"):return False
+        if not self.q and s["phase"]=="ready" and self.snapshot and self.snapshot.get("purpose")=="start" and now-self.last_query>=8 and not self.waiting:
+            s["check_error"]="未收到完整的房间信息，正在重试 / Incomplete room data, retrying"
+            self.snapshot=None
+            if s.pop("ready_check",False):self.arm(0)
+            self.inspect("start")
+            return False
         if self.force_until:
             if now>=self.force_until:
                 self.cancel_short("核对超时，请重新确认 / Check timed out")
@@ -596,6 +712,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             return True
         if self.preview or self.waiting:
             return False
+        if not self.q and s.get("extra_active"):return False
         if s["phase"] in ("lobby","ready","draft","choice","roll") and self.deferred:
             if (self.deferred=="start" and s["phase"]!="ready") or (self.deferred=="begin" and s["phase"]!="lobby"): self.deferred=None
             else: self.inspect(self.deferred)
@@ -619,12 +736,68 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 self.inspect("sync")
         return False
 
+    def follow_start(self):
+        """Bind a server-confirmed start only to a complete, current room snapshot."""
+        s=self.s
+        a=getattr(self,"last_check",None)
+        if self.q or not a or self.snapshot or self.clock()-a["time"]>90:return False
+        phase=s.get("before") if s["phase"]=="paused" else s["phase"]
+        if phase not in ("draft","ready") or s.get("pending_review_change"):return False
+        key=s.get("room_view",{}).get("code")
+        if not key or key not in self.pool or self.differences(a,key):return False
+        if phase=="ready" and key!=s.get("key"):return False
+        if phase=="draft" and (s.get("action")!="pick" or key not in self.legal()):return False
+        rows={n:dict(v) for n,v in a["rows"].items()}
+        if len(rows)!=2*self.c["size"] or len({v["uid"] for v in rows.values()})!=len(rows):return False
+        for v in rows.values():
+            side=next((t for t,ids in self.teams.items() if v["uid"] in ids),None)
+            if self.c.get("team_mode")==0:v["team"]=side
+            if not side or v["team"]!=side or v.get("missing"):return False
+            if key.startswith(("FM","TB")) and self.invalid_mod(v):return False
+        for team in self.teams:
+            group=[v for v in rows.values() if v["team"]==team]
+            if len(group)!=self.c["size"]:return False
+            if key.startswith("FM") and self.opt["fm_quota"] and not fm_valid(group,{**self.opt,"fm_size":self.c["size"]}):return False
+        if s.get("replay_ids") and sorted(v["uid"] for v in rows.values())!=s["replay_ids"]:return False
+        if phase=="draft":
+            s["log"].append([s["turn"],"pick",key])
+            s["used"].append(key)
+            s["step"]+=1
+        for name in ("resume_target","reload_map","check_error"):s.pop(name,None)
+        s.update(phase="starting",key=key,lineup=rows,scores={},incident=[],started=self.clock(),reason="",ready_check=False)
+        self.last_check=None
+        self.record(["confirmed room start",key])
+        self.arm(0)
+        return True
+
+    def invalid_mod(self,v):
+        tokens=set(re.findall("[a-z]+",v.get("metadata","").lower()))
+        invalid=tokens-set("team blue red host nofail nf hidden hd hardrock hr easy ez ezhd hdez hdhr none".split())
+        if invalid:return "/".join(sorted(invalid))
+        if v.get("ez") and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):return "EZ"
+
     def verify(self,a):
+        if not self.q and a.get("stale") and not self.s.get("manual"):
+            self.poll_at=self.clock()+1.5
+            self.last_check=None
+            return
+        if not self.q:self.last_check={**a,"time":self.clock()}
         if self.s.get("manual"):
+            if not self.q:
+                for name,v in a["rows"].items():self.names[name]=v["uid"]
             self.s["slots"]=[dict(uid=v["uid"],name=v.get("display",name),team=v.get("team"),slot=v.get("slot"),ready=v.get("ready")) for name,v in a["rows"].items()]
             return
-        self._verify(a)
         s=self.s
+        checking=not self.q and s["phase"]=="ready" and a["purpose"]=="start"
+        if checking:s.pop("check_error",None)
+        self._verify(a)
+        if checking and a["rows"] and s.get("check_error") and s["phase"]=="ready":
+            if s.pop("ready_check",False):self.arm(0)
+            s["forced"]=False
+            self.check_backoff=min(3,getattr(self,"check_backoff",0)+1)
+            self.poll_at=self.clock()+[0,12,30,90][self.check_backoff]
+            return
+        if checking:self.check_backoff=0
         if s.get("ready_check") and a["purpose"]=="start" and s["phase"] in ("ready","starting"):
             s.pop("ready_check",None)
             if s["phase"]=="ready":
@@ -718,7 +891,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 return
             self.begin()
             return
-        if not self.q and (s.get("extra_time") or s.get("extra_active")):return
+        if not self.q and (s.get("extra_time") or s.get("extra_active") or s.get("break_issue")):return
         if a["purpose"]!="start" or s["phase"]!="ready":
             return
         if s["makeup"] and not self.check_solo(rows):
@@ -738,11 +911,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             return
         if s["key"][:2] in ("TB","FM"):
             for name,v in rows.items():
-                tokens=set(re.findall("[a-z]+",v.get("metadata","").lower()))
-                invalid=tokens-set("team blue red host nofail nf hidden hd hardrock hr easy ez ezhd hdez hdhr none".split())
-                if invalid or v["ez"] and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):
+                reason=self.invalid_mod(v)
+                if reason:
                     who=v.get("display",name)
-                    reason="EZ" if not invalid else "/".join(sorted(invalid))
+                    if not self.q:s["check_error"]=f"{who} · {reason} "+("不允许使用" if self.c.get("lang")=="zh" else "not allowed")
                     notice=(s.get("attempt"),name,reason)
                     if getattr(self,"mod_notice",None)!=notice:
                         self.mod_notice=notice
@@ -757,8 +929,12 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                         hr="HR/HDHR" if self.opt.get("combo_as_hr",True) else "HR"
                         count=self.opt.get("fm_min",2)
                         requirement=(f"{count} Mod · "+need+" + "+hr) if self.c["size"]>1 else "1 Mod"
-                        self.send(self.label(side)+" needs "+requirement+". Please change mods.")
+                        problem=self.label(side)+" needs "+requirement+". Please change mods."
+                        if not self.q:s["check_error"]=problem
+                        if getattr(self,"mod_notice",None)!=problem:self.send(problem)
+                        self.mod_notice=problem
                         return
+        self.mod_notice=None
         if s.get("forced") or a.get("short_start"):
             for v in rows.values():
                 if v.get("missing"):
@@ -775,16 +951,33 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def system(self,msg):
         s=self.s
         p=s["phase"]
+        breaks.observe_break(self,msg)
+        if re.search(r"joined in slot|left the game|changed to|moved to slot|Changed (?:match )?mods|Changed beatmap|Beatmap changed|Changed match settings",msg,re.I):
+            self.last_check=None
         if s.get("manual"):
             self.settings(msg)
+            if p=="aborting" and msg.rstrip(".!")=="Aborted the match" and s.get("abort_key"):
+                key=s.pop("abort_key")
+                s["counts"][key]=s["counts"].get(key,0)+1
+            if not self.q and p=="playing" and (left:=re.fullmatch(r"(.+) left the game\.?",msg)):
+                name=norm(left[1])
+                if name in s["lineup"] and name not in s["scores"]:
+                    uid=s["lineup"][name]["uid"]
+                    side=next((team for team,ids in self.teams.items() if uid in ids),None)
+                    if side and side not in s["incident"]:s["incident"].append(side)
+                    self.record(["manual disconnect",uid])
             if msg=="The match has started!" and p=="starting":
                 s.update(phase="playing",started=self.clock())
             elif p in ("playing","aborting") or (p=="paused" and s.get("before")=="settle"):
                 m=re.fullmatch(r"(.+) finished playing \(Score: ([\d,]+), (?:PASSED|FAILED)\)\.",msg)
                 if m and norm(m[1]) in s.get("lineup",{}):
-                    s["scores"].setdefault(norm(m[1]),int(m[2].replace(",","")))
+                    score=int(m[2].replace(",",""))
+                    if s["scores"].setdefault(norm(m[1]),score)!=score and not self.q:
+                        s.update(pending_review_change=True,reason="成绩冲突，请核对 / Conflicting scores")
+                    elif p=="paused":self.passive_result()
                 elif msg=="The match has finished!":
                     s.update(phase="paused",before="settle",left=max(1,self.opt["settle_seconds"]),paused_by="ref")
+                    self.passive_result()
                 elif msg=="Aborted the match":
                     s.update(phase="paused",before="ready",left=0,paused_by="ref")
             elif p=="starting" and msg in ("Aborted the match","Aborted the match start timer"):
@@ -799,9 +992,16 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if self.makeup_event(msg):
             return
         if p in ("lobby","ready","roll","choice","draft") and re.search(r"joined in slot|left the game|changed to|moved to slot",msg,re.I):
-            self.poll_at=self.clock()+0.65
-            self.schedule_poll=self.poll_at
-            if self.scheduled() and self.plan["start"]>self.clock(): self.deferred="sync"
+            if self.snapshot:self.snapshot["stale"]=True
+            slots=s.get("slots",[])
+            unknown=any(not v.get("uid") for v in slots)
+            fixed=not self.q and self.c.get("ts",self.c["size"])==self.c["size"]
+            # A known substitute leaving is not evidence that a start is possible.
+            if p=="lobby" or s.get("makeup") or unknown or fixed or self.q and "joined in slot" in msg:
+                self.poll_at=self.clock()+(0.75 if self.q and "joined in slot" in msg else 2)
+                self.schedule_poll=self.poll_at
+            elif p=="ready" and len(slots)==2*self.c["size"] and all(v.get("ready") for v in slots):
+                self.poll_at=self.clock()+1.5
         if p=="paused" and s.get("deadline") and msg.startswith(("Countdown ends in","Countdown started")) and s.get("timer_sent"):
             s["timer_pending"]=False
         if msg.startswith("Countdown finished"):
@@ -822,15 +1022,31 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 limit=min(limit,length*self.opt["percentage"]/100) if limit else length*self.opt["percentage"]/100
             self.record(["disconnect",uid,elapsed,limit])
             key="abort:"+t
-            if not s.get("manual") and not s.get("call") and limit>0 and 0<=elapsed<=limit and self.opt["auto_abort"] and s["counts"].get(key,0)<self.opt["abort_count"]:
+            if not self.q and not s.get("manual") and not s.get("call") and limit>0 and 0<=elapsed<=limit and self.opt["auto_abort"] and s["counts"].get(key,0)<self.opt["abort_count"]:
                 s.update(phase="aborting",abort_key=key,abort_info=[s["lineup"][n].get("display") or m[1],limit])
                 self.send("!mp abort")
                 self.arm(15)
             else:
-                s["incident"].append(t)
-                self.send("Disconnect recorded. Keep score evidence.")
-                if self.opt.get("notify_dc") and not self.q:
-                    self.call_ref(self.label(t)+" · DC")
+                if t not in s["incident"]:s["incident"].append(t)
+                if not self.q and not s.get("call"):
+                    zh=self.c.get("lang")=="zh"
+                    window=[]
+                    if self.opt["abort_seconds"]:
+                        window.append(f"前 {self.opt['abort_seconds']} 秒" if zh else f"first {self.opt['abort_seconds']}s")
+                    if self.opt["percentage"]:
+                        window.append(f"掉血时长的前 {self.opt['percentage']}%" if zh else f"first {self.opt['percentage']}% of hit length")
+                    rule=(" 或 ".join(window)+"（取较早者）" if zh else " or ".join(window)+" (whichever comes first)") if len(window)>1 else "".join(window)
+                    used=s["counts"].get(key,0)
+                    cap=self.opt["abort_count"]
+                    reason=""
+                    if self.opt["auto_abort"] and used>=cap:
+                        reason=f"{rule}自动 abort 次数已用尽（{used}/{cap}）。" if zh else f"Auto-abort limit reached ({used}/{cap}, {rule}). "
+                    elif self.opt["auto_abort"]:
+                        reason=(f"已超过{rule}。" if zh else f"Outside the {rule}. ") if limit>0 and elapsed>limit else ("无法核实掉线时间。" if zh else "Timing unverified. ")
+                    who=s["lineup"][n].get("display") or m[1]
+                    detail=f"{self.label(t)} · {who} · {s['key']} · {elapsed:.1f}s · "+reason+("未自动 abort，请裁判决定是否中止本局。" if zh else "No automatic abort. Please decide whether to abort.")
+                    s["dc_detail"]=detail
+                    if self.opt.get("notify_dc") or used>=cap:self.call_ref(detail)
             return
         if p=="aborting" and msg.rstrip(".!")=="Aborted the match":
             key=s["abort_key"]
@@ -936,7 +1152,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         pos={v["uid"]:v["slot"] for v in rows.values()}
         targets={"red":range(1,n+1),"blue":range(n+1,2*n+1)}
         moves=[]
-        capacity=max(3,2*n)
+        capacity=16
         while True:
             bad=[uid for uid,slot in pos.items() if uid in owners and slot not in targets[owners[uid]]]
             if not bad: break
@@ -945,15 +1161,11 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 if any(uid not in owners for uid in pos) or n==8 or len(moves)>n*4:
                     self.call_ref("需要空位换位")
                     return True
-                if len(pos)==capacity:
-                    capacity+=1
-                    moves.append(f"!mp size {capacity}")
                 free=next(k for k in range(1,capacity+1) if k not in pos.values())
                 move=(bad[0],free)
             uid,k=move
             pos[uid]=k
             moves.append(f"!mp move #{uid} {k}")
-        if capacity>max(3,2*n): moves.append(f"!mp size {2*n}")
         if self.c.get("team_mode",2)==2:
             for v in rows.values():
                 uid=v["uid"]

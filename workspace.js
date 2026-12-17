@@ -1,10 +1,11 @@
 function stageTabs(){
- return row(p.stages.map((s,i)=>B(s.name,()=>changeStage(i),j==i?'small active':'small plain')).join(''),'stageTabs')
+ return row(p.stages.map((s,i)=>B(stageLabel(s),()=>changeStage(i),j==i?'small active':'small plain')).join(''),'stageTabs')
 }
 function orders(){
  let c=p.common
  return '<div class="order-row">'+(c.protect==='private'?['Ban']:['Ban','Protect']).map((name,i)=>row('<strong>'+name+'</strong>'+choice(c,i?'protectPattern':'pattern',opts('ABAB','ABBA')))).join('')+'</div>'
 }
+const section=(title,body)=>'<section class="ruleBlock"><h3>'+E(title)+'</h3><div>'+body+'</div></section>'
 function rulesPage(){
  let c=p.common,o=c.opt
  c.sameEZ??=true;c.perMap??=p.stages.some(s=>Object.keys(s.factors||{}).length>0);c.ezhd??=p.ez
@@ -14,21 +15,25 @@ function rulesPage(){
   let k=state.policy;c.order=k=='fixed'?'fixed':k=='direct'?'high':'choice';c.roll_policy=['both','choose','ref','paired'].includes(k)?k:'split';c.reverse=k=='reverse';refresh()
  }),'')
  html+=line(t('允许队员代 Pick','Allow team members to pick'),flag(o,'team_pick'))
+ html+=line(t('允许队员代 Ban','Allow team members to ban'),flag(o,'team_ban'))
  html+=line(t('重赛核对原阵容','Check replay roster'),flag(o,'lock_replay'))
- html+=line(t('允许 EZ','Allow EZ'),flag(o,'allow_ez'))
+ const access=html
+ html=line(t('允许 EZ','Allow EZ'),flag(o,'allow_ez'))
  if(o.allow_ez){
  html+=line(t('TB 启用 EZ 倍率','Use EZ multipliers on TB'),flag(c,'tbWeight'))
  html+=line(t('单图倍率','Per-map multipliers'),flag(c,'perMap'))+line(t('EZ 与 EZHD 共用倍率','Same EZ and EZHD multiplier'),flag(c,'sameEZ'))
  html+=line(t('默认倍率','Default multipliers'),row(slim(p,'ez','EZ','text')+(c.sameEZ?'':slim(c,'ezhd','EZHD','text'))))
  }
+ const weights=html;html=''
  let sides={red:t('红方','Red'),blue:t('蓝方','Blue')}
  if(c.order=='fixed')for(let k of ['pick','ban'])html+=line(k=='pick'?t('先选','First pick'):t('先禁','First ban'),choice(c,k,sides))
  html+=line(t('保图先手','First protect'),choice(c,'protect',{pick:t('跟 Pick','Follow Pick'),ban:t('跟 Ban','Follow Ban'),...sides,private:t('裁判录入','Referee entry')}))
- for(let [k,n,name] of [['pick_limit','nm_limit','Double Pick'],['ban_limit','nm_ban','Double Ban']]){
-  let v={limit:o[k],except:o[n]===0}
-  html+=line(name,row(field(v,'limit','',{1:t('不允许','Disallow'),2:t('最多 2 次','Up to 2'),3:t('最多 3 次','Up to 3'),0:t('不限','Unlimited')},'',()=>{o[k]=v.limit;if(!v.except)o[n]=v.limit;refresh()})+(o[k]?field(v,'except',t('NM 例外','Exclude NM'),'check','',()=>{o[n]=v.except?0:o[k];refresh()}):'')),k=='pick_limit'?'':'')
+ for(let [k,n,name] of [['pick_limit','nm_limit',t('同 Mod 连续 Pick 上限','Consecutive picks per mod')],['ban_limit','nm_ban',t('同 Mod 累计 Ban 上限','Total bans per mod')]]){
+  let v={limit:o[k],except:o[n]===0},act=k==='pick_limit'?'Pick':'Ban'
+  html+=line(name,row(field(v,'limit','',{1:t(`最多 1 次（禁止 Double ${act}）`,`Up to 1 (No Double ${act})`),2:t(`最多 2 次（禁止 Triple ${act}）`,`Up to 2 (No Triple ${act})`),3:t('最多 3 次','Up to 3'),0:t('不限','Unlimited')},'',()=>{o[k]=v.limit;if(!v.except)o[n]=v.limit;refresh()})+(o[k]?field(v,'except',t('NM 例外','Exclude NM'),'check','',()=>{o[n]=v.except?0:o[k];refresh()}):'')),k=='pick_limit'?'':'')
  }
  if(o.protect_group)html+=line(t('旧规则 · 禁止 Ban 掉每组最后一张图','Legacy · Keep one map per mod'),flag(o,'protect_group'))
+ const draft=html;html=''
  if(p.stages.some(s=>!s.q)){
   o.fm_min=Math.max(Math.min(p.size,2),Math.min(p.size,o.fm_min||2))
   let quota=p.size<4?badge(['','1 Mod','HD + HR','HD + HR · ≤ 1 NM'][p.size]):choice(o,'fm_min',Object.fromEntries(Array.from({length:p.size-1},(_,i)=>[i+2,(i+2)+' Mod'+(o.ezhd_two?'':' · ≤ '+(p.size-i-2)+' NM')])))
@@ -36,12 +41,12 @@ function rulesPage(){
   if(p.size>1&&o.allow_ez)html+=line(t('EZHD 计两个 Mod，不代替 HD','EZHD counts twice, not as HD'),flag(o,'ezhd_two'))
   if(p.size>1)html+=(o.allow_ez?line(o.ezhd_two?t('EZ 可代替 HD','EZ as HD'):t('EZ / EZHD 可代替 HD','EZ / EZHD as HD'),flag(o,'ez_as_hd')):'')+line(t('HDHR 计入 HR','HDHR as HR'),flag(o,'combo_as_hr'))
  }
- return html
+ return (!isSaved()?ruleFiles():'')+(p.stages.some(v=>!v.q)?section(t('先手与权限','Order & permissions'),access)+section(t('禁选限制','Draft limits'),draft):'')+section(t('EZ 倍率','EZ multipliers'),weights)+(html?section(t('FM 阵容','FM lineup'),html):'')
 }
 function poolPage(details){
  let o=p.common.opt
  const weighted=s=>/\[FM\]\s*\d/.test(s.pool)||p.common.tbWeight&&!s.q&&/\[TB\]\s*\d/.test(s.pool)
- let out=details?row(p.stages.map((v,i)=>weighted(v)?B(v.name,()=>changeStage(i),i===j?'small active':'plain small'):'').join(''),'stageTabs'):stageTabs()
+ let out=details?row(p.stages.map((v,i)=>weighted(v)?B(stageLabel(v),()=>changeStage(i),i===j?'small active':'plain small'):'').join(''),'stageTabs'):stageTabs()
  if(details){
   let rows=[],num={},key=''
   for(let l of g.pool.split('\n')){
@@ -57,7 +62,7 @@ function poolPage(details){
   }
   return out+rows.join('')
  }
- out+=poolEditor()
+ out+=exchangeBar('pool')+poolEditor()
  if(weighted(g)){
   let saved=db.profiles.some(x=>x.id===p.id)
   if(o.allow_ez&&p.common.perMap&&saved&&g.pool&&g.pool!='!invalid')out+=line(t('单图倍率','Map multipliers'),B(t('查看谱面列表 →','View maps →'),()=>navigate(10),'small'))
@@ -81,30 +86,24 @@ function timePage(){
 function dcPage(){
  let o=p.common.opt,selection={mode:!o.auto_abort?'off':o.percentage?(o.abort_seconds?'both':'ratio'):'time'}
  let v=selection.mode
+ o.abort_count??=1
  return line(t('掉线时执行 !mp abort','Disconnect · !mp abort'),choice(selection,'mode',{time:t('秒数','Time'),ratio:t('掉血时长占比','Hit length'),both:t('取较早者','Earlier'),off:t('仅提醒','Notify')},()=>{let k=selection.mode;o.auto_abort=k!='off';o.percentage=['ratio','both'].includes(k)?15:0;o.abort_seconds=k=='ratio'?0:30;refresh()}))+
  (v!='off'?line(t('从开图算起','From map start'),row((v!='ratio'?slim(o,'abort_seconds',t('秒','Seconds')):'')+(v!='time'?slim(o,'percentage','%'):'')),o.percentage?t('按掉血时间计算需要 OAuth','OAuth required for hit length'):''):'')+
- ''
+ (v!='off'?line(t('每队每场自动 abort 次数','Auto-aborts per team per match'),slim(o,'abort_count',t('次','Limit'))):'')
 }
 function gameTitle(m){
- if(g.q)return 'Lobby '+m.room
+ if(p.stages.find(v=>v.sid===m.sid)?.q)return 'Lobby '+m.room
  let names=['red','blue'].map(k=>p.size>1?m[k+'Name']:m[k].split(/[\n,，]/)[0])
  return names.every(Boolean)?names.map(n=>'('+n.trim()+')').join(' vs '):t('待定对阵','Unassigned')
 }
-function makeReset(m){
- const next=gameFrom(stage(),{sid:g.sid,isReset:true,resetOf:m.id})
- for(const k of ['red','blue','redName','blueName','mult','tz'])next[k]=m[k]
- p.games.push(next)
- chooseGame(next)
-}
-function gameInUse(m){
- return !endedDesk()&&state.game_ref?.profile===p.id&&state.game_ref.id===m.id
-}
+function roomFor(m){return roomList.find(a=>!a.closed&&a.ref?.profile===p.id&&a.ref.id===m.id)}
+function gameInUse(m){return !!roomFor(m)}
 function removeGame(m,label){
  if(gameInUse(m))return toast(t('请先断开这场比赛','Disconnect this match first'))
  const d=$('dialog')
- const detail=m.active?t('只删除日程，保留配对和比分。','The pairing and score will be kept.'):t('只删除这场日程，保留比赛记录和日志。','Match records and logs will be kept.')
+ const detail=purgeCheck()
  const when=m.scheduled?' · '+m.date+' '+m.time+' '+m.tz:''
- d.innerHTML='<h2>'+t('删除场次？','Delete match?')+'</h2><b>'+E(g.name+' · '+label+when)+'</b><p>'+detail+'</p><footer>'+
+ d.innerHTML='<h2>'+t('删除场次？','Delete match?')+'</h2><b>'+E(stageLabel(p.stages.find(v=>v.sid===m.sid))+' · '+label+when)+'</b>'+detail+'<footer>'+
  B(t('取消','Cancel'),()=>d.close(),'cancel-game')+
  B(t('删除场次','Delete match'),async()=>{
   d.close()
@@ -112,30 +111,36 @@ function removeGame(m,label){
   const old=p.games,current=p.current
   p.games=old.filter(v=>v!==m).map(v=>v.resetOf===m.id?{...v,resetOf:null}:v)
   if(current===m.id)p.current=''
-  try{await save()}catch(e){p.games=old;p.current=current;throw e}
+  try{await save(true,$("#purgeRecords").checked?{profile:p.id,ids:[m.id]}:null)}catch(e){p.games=old;p.current=current;throw e}
   if(editingGame===m){editingGame=null;windowData.channel=''}
   refresh()
-  toast(t('场次已删除','Match removed'))
+  toast(t('场次已删除','Match removed'),'remove')
  },'remove confirm-game')+'</footer>'
  d.showModal()
  d.querySelector('.cancel-game').focus()
 }
 function matchList(){
- let list=p.games.filter(x=>x.sid==g.sid)
- let cap=/^(?:RO|Round of )(16|32|64|128)$/.exec(g.name)
- let out=repoBar()+stageTabs()+pairPanel()+row(B(t('＋ 新建比赛','＋ New match'),()=>newGame(),'primary')+B(t('导入场次','Import match'),()=>exchangeGame(),'small')+(cap&&!list.length?B(t('创建 ','Create ')+(+cap[1]/2)+t(' 个场次',' fixtures'),async()=>{for(let i=0;i<+cap[1]/2;i++)p.games.push(gameFrom(stage(),{sid:g.sid}));await save();refresh()}):''),'gap')
- const fixtures=new Map(roundMatches(g).map(v=>[v.id,v]))
- return out+list.map((m,i)=>{
-  let result=db.played?.find(v=>v.id==m.id&&v.profile==p.id)
-  const score=fixtures.get(m.active)?.score
-  let actions=gameInUse(m)?B(t('返回比赛','Match desk'),()=>go('live'),'small'):score?badge(score.join(' – ')):result?badge(g.q?t('结束','Done'):result.wins.red+' – '+result.wins.blue):B(t('安排 / 开赛 →','Open →'),()=>chooseGame(m),'small')
-  if(g.resetEnabled&&!m.isReset&&!list.some(v=>v.isReset)&&m.red&&m.blue)
-   actions=row(B('＋ Reset',()=>makeReset(m),'plain small')+actions)
-  actions=row(B(t('导出 JSON','Export JSON'),()=>exchangeGame(m),'plain small')+actions)
-  const label=(m.isReset?'Reset':String(i+1).padStart(2,'0'))+'　'+gameTitle(m)
-  if(!gameInUse(m))actions=row(actions+B(t('删除','Delete'),()=>removeGame(m,label),'plain small delete-game'))
-  return line(label,actions,m.scheduled?m.date+' '+m.time+' '+m.tz:t('未指定开赛时间','Unscheduled'))
- }).join('')
+ const d=$('dialog')
+ function onStage(action){
+  if(!allStages||p.stages.length===1)return action()
+  d.innerHTML='<h2>'+t('选择阶段','Select stage')+'</h2>'+row(p.stages.map((s,i)=>B(stageLabel(s),()=>{d.close();j=i;g=s;return action()},'small')).join(''))+'<footer>'+B(t('取消','Cancel'),()=>d.close())+'</footer>'
+  d.showModal()
+ }
+ const tabs=B(t('全部','All'),()=>{allStages=true;refresh()},allStages?'small active':'plain small')+p.stages.map((s,i)=>B(stageLabel(s),()=>{allStages=false;changeStage(i)},!allStages&&i===j?'small active':'plain small')).join('')
+ let html='<div class="scheduleHead"><h1>'+E(p.name)+'</h1>'+repoBar()+'</div>'+row(tabs,'stageTabs')+row(B(t('＋ 新建比赛','＋ New match'),()=>onStage(newGame),'primary')+B(t('导入场次 JSON','Import match JSON'),()=>onStage(()=>exchangeGame()),'small'),'scheduleActions')+'<div class="matchRows" data-filter="'+E(allStages?'all':g.sid)+'">'
+ for(const s of p.stages){
+ if(!allStages&&g!==s)continue
+ const list=p.games.filter(m=>m.sid===s.sid)
+ if(!list.length)continue
+ html+='<div class="scheduleGroup">'+(allStages?'<h3 class="matchStage">'+E(stageLabel(s))+'<span>'+list.length+'</span></h3>':'')
+ html+=list.map((m,i)=>{
+ const result=db.played?.find(v=>v.id===m.id&&v.profile===p.id),room=roomFor(m)
+ let actions=room?B(t('返回比赛','Match desk'),()=>switchRoom(room.key),'small'):result?badge(s.q?t('结束','Done'):result.wins.red+' – '+result.wins.blue):B(t('安排 / 开赛 →','Open →'),()=>chooseGame(m),'small')
+ const label=String(i+1).padStart(2,'0')+'　'+gameTitle(m)
+ return line(label,row(B('JSON',()=>exchangeGame(m,s),'plain small')+actions+(room?'':B(t('删除','Delete'),()=>removeGame(m,label),'plain small delete-game'))),m.scheduled?m.date+' '+m.time+' '+m.tz:t('未指定开赛时间','Unscheduled'))
+ }).join('')+'</div>'
+ }
+ return html+'</div>'
 }
 function gamePage(m){
  let F=(k,l,type='text',fn=null)=>field(m,k,l,type,'',fn)
@@ -157,7 +162,7 @@ function gamePage(m){
   if(!rooms.includes(m.room))m.room=rooms[0]||''
   out+=line('Lobby',F('room','',opts(...rooms),refresh))+field(m.rosters,m.room,t('名单','Roster'),'area',numericHint())+line(t('允许临时加入','Allow walk-ins'),flag(m,'walkins'))
  }else{
-  out+=grid(['red','blue'].map(k=>'<div class="team '+k+'"><b>'+t(k=='red'?'红方':'蓝方',k=='red'?'Red':'Blue')+'</b>'+(Object.keys(p.bank||{}).length?rosterSelect(k,p.bank,''):'')+(p.size>1?F(k+'Name',t('队名','Name')):'')+F(k,t('名单 · 队长在首行','Roster · captain first'),'area')+'</div>').join(''),'gap')
+  out+=note(t('每行一人，首行为队长。纯数字游戏名写 @970，UID 写 #970。','One per line, captain first. Numeric names use @970 and UIDs use #970.'))+grid(['red','blue'].map(k=>'<div class="team '+k+'"><b>'+t(k=='red'?'红方':'蓝方',k=='red'?'Red':'Blue')+'</b>'+(Object.keys(p.bank||{}).length?rosterSelect(k,p.bank,''):'')+(p.size>1?F(k+'Name',t('队名','Name')):'')+F(k,t('名单 · 队长在首行','Roster · captain first'),'area')+'</div>').join(''),'gap')
  }
  return out+'<details class="pref"><summary>'+t('个人倍率与已有房号','Player multipliers & existing room')+'</summary>'+F('mult',t('个人倍率 · 例如 Kyomu = 1.1','Player = 1.1'),'area')+F('channel',t('已有房号 · 留空新建','Room ID · blank creates one'))+'</details>'
 }
@@ -183,19 +188,20 @@ function reviewPage(m){
  let name=gameTitle(m)
  const review=g.q?numericReview(m):''
  if(review)return review
- return '<div class="score">'+E((p.short||p.name)+': '+name)+'</div>'+line(t('开始','Start'),E(m.scheduled?m.date+' '+m.time+' '+m.tz:t('到齐后','On arrival')))+line(g.name,badge(g.q?'Qualifiers':'BO'+(1+2*g.actions.filter(k=>k=='pick').length)))+'<pre>'+E(g.q?m.rosters[m.room]:m.red+'\n—\n'+m.blue)+'</pre>'+
+ return '<div class="score">'+E((p.short||p.name)+': '+name)+'</div>'+line(t('开始','Start'),E(m.scheduled?m.date+' '+m.time+' '+m.tz:t('到齐后','On arrival')))+line(stageLabel(g),badge(g.q?'Qualifiers':'BO'+(1+2*g.actions.filter(k=>k=='pick').length)))+'<pre>'+E(g.q?m.rosters[m.room]:m.red+'\n—\n'+m.blue)+'</pre>'+
  row(B(t('检查配置 / API','Validate'),async()=>modal(t('检查通过','Validated'),(await api('verify',{p,j,auth})).join('\n')))+(p.sample?'':db.account?B(t('连接房间','Go live'),()=>modal(t('确认邀请？','Confirm invitations'),(m.channel||((p.short||p.name)+': '+name))+'\n\n'+(g.q?m.rosters[m.room]:[m.red,m.blue].map(r=>p.invite=='captains'?r.split(/[\n,，]/)[0]:r).join('\n')),()=>start('live')),'primary'):B(t('登录后开赛','Sign in to start'),()=>go('login'),'primary')),'gap')
 }
 function edit(){
  let m=currentGame()
  if((step==8||step==9)&&!m)step=7
- let title=[t('赛事信息','Tournament'),t('赛制与人数','Format'),t('安排每一轮','Plan the stages'),t('导入图池','Add beatmaps'),t('裁判规则','Referee rules'),t('计时与暂停','Timers'),t('掉线处理','Disconnects'),p.name,t('安排比赛','Schedule a match'),t('准备开赛','Ready to start'),g.name+' · EZ'][step]
- let sub=step==8||step==9?g.name+(m?.isReset?' · Reset':''):''
+ let title=[t('赛事信息','Tournament'),t('上场人数与计分','Players & scoring'),t('安排每一轮','Plan the stages'),t('导入图池','Add beatmaps'),t('裁判规则','Referee rules'),t('计时与暂停','Timers'),t('掉线处理','Disconnects'),p.name,t('安排比赛','Schedule a match'),t('准备开赛','Ready to start'),stageLabel(g)+' · EZ'][step]
+ let sub=step==8||step==9?stageLabel(g):''
  let body=[overview,formatPage,stageEditor,()=>poolPage(false),rulesPage,timePage,dcPage,matchList,()=>gamePage(m),()=>reviewPage(m),()=>poolPage(true)][step]()
+ if(step===7)return body
  if(isSaved()&&step<=3)return head('',title,'')+body
  if(isSaved()&&step>=4&&step<=6){
-  const tabs=[4,5,6].map(i=>B(titleForRule(i),async()=>{await save();navigate(i)},step===i?'active small':'plain small')).join('')
-  return row(tabs,'gap')+body
+  const tabs=[4,5,6].map(i=>B(titleForRule(i),()=>navigate(i),step===i?'selected':'plain')).join('')
+  return '<div class="rulesHeader"><div class="rulesNav">'+tabs+'</div>'+ruleFiles()+'</div><div class="rulePane" data-verification="delayed">'+body+'</div>'
  }
  let back=()=>{if(step==0)go('home');else navigate(step==10?3:step-1)}
  let next=async()=>{
@@ -203,22 +209,23 @@ function edit(){
   if(step==0&&!p.name.trim())throw Error(t('请填写赛事全名','Enter a name'))
   if(step==1){
    if(!Number.isInteger(p.size)||!Number.isInteger(p.ts)||p.size<1||p.size>8||p.ts<p.size)throw Error('1 ≤ N ≤ 8, TS ≥ N')
-   if(['swiss','group'].includes(p.format)&&!p.stages.some(s=>s.kind==p.format)){step=2;roundTemplate();return}
+
   }
   if(step==3&&p.stages.some(s=>s.pool=='!invalid'))throw Error(t('先修正图池中的 ID','Fix the invalid map IDs first'))
-  if(step==6||step==8||step==10)await save()
+  if(step==6||step==8||step==10)await save(true)
   navigate(step==10?3:step+1)
  }
  return stepBar()+head(step<7&&!db.profiles.some(x=>x.id==p.id)?'0'+(step+1)+' / 07':'',title,sub)+body+
- (step==7?'':'<footer>'+B(step==8?t('取消','Cancel'):t('← 返回','← Back'),back,'plain')+(step==9?'':B(step==6?t('保存并安排比赛','Save & schedule'):step==10?t('保存倍率','Save weights'):step==8?t('保存并核对','Save & review'):t('下一步 →','Next →'),next,'primary'))+'</footer>')
+ (step==7?'':'<footer>'+B(step==8?t('返回比赛','Back to matches'):t('← 返回','← Back'),back,'plain')+(step==9?'':B(step==6?t('保存并安排比赛','Save & schedule'):step==10?t('完成','Done'):step==8?t('核对开赛','Review'):t('下一步 →','Next →'),next,'primary'))+'</footer>')
 }
-function exchangeGame(m){
- const el=$('dialog'),v={text:m?JSON.stringify({schema:1,stage:g.name,qualifier:g.q,match:m},null,2):''}
+function exchangeGame(m,stageInfo=g){
+ const el=$('dialog'),v={text:m?JSON.stringify({schema:1,version:appVersion,stage:stageInfo.name,qualifier:stageInfo.q,match:m},null,2):''}
  el.innerHTML='<h2>'+t('场次 JSON','Match JSON')+'</h2>'+field(v,'text','','area')+'<footer>'+B(t('关闭','Close'),()=>el.close())+B(m?t('复制','Copy'):t('导入','Import'),async()=>{
  const box=el.querySelector('textarea')
  if(m){box.select();document.execCommand('copy');return}
  const data=JSON.parse(box.value)
  if(data.schema!==1||data.qualifier!==g.q||!data.match||data.stage!==g.name)throw Error(t('请选择相同阶段','Select the matching stage'))
+ el.close();if(!await compatible(data.version))return
  const item=gameFrom(stage(g.q),{sid:g.sid})
  for(const k of [...Object.keys(item),'walkins'])if(!['id','sid','channel'].includes(k)&&Object.hasOwn(data.match,k)){
  const val=data.match[k]
@@ -226,25 +233,75 @@ function exchangeGame(m){
  item[k]=val
  }
  item.channel=''
- el.close();p.games.push(item);chooseGame(item);await save()
+ el.close();p.games.push(item);chooseGame(item);await save(true)
  },'primary')+'</footer>'
  el.showModal()
 }
 function titleForRule(i){return [t('裁判规则','Rules'),t('计时与暂停','Timers'),t('掉线处理','Disconnects')][i-4]}
-let ruleSave
-function persistRules(){
- if(screen!=='edit'||!isSaved()||step<4||step>6)return
- const profile=p
- clearTimeout(ruleSave)
- ruleSave=setTimeout(()=>{if(p===profile)save(true).catch(e=>toast(e.message))},180)
+function ruleFiles(){
+ return '<div class="ruleFiles">'+B(t('导入规则 JSON','Import rules JSON'),()=>transferPart('rules',false),'small primary')+B(t('导出规则 JSON','Export rules JSON'),()=>transferPart('rules',true),'small')+'</div>'
 }
-document.addEventListener('change',persistRules)
-document.addEventListener('click',e=>{if(e.target.closest('main button'))persistRules()},true)
+let pendingEdit=null,editTimer,writing=null
+function scheduleEdit(){
+ if(screen!=='edit'||!isSaved()||p.sample||step===9)return
+ pendingEdit=p
+ clearTimeout(editTimer)
+ editTimer=setTimeout(()=>flushEdits().catch(e=>toast(t('未保存 · ','Not saved · ')+e.message)),350)
+}
+async function flushEdits(){
+ clearTimeout(editTimer)
+ if(writing)await writing
+ if(!pendingEdit||pendingEdit!==p||!isSaved())return
+ const current=pendingEdit
+ pendingEdit=null
+ writing=save(!$('main [data-verification="delayed"]'))
+ try{await writing}catch(e){pendingEdit=current;throw e}finally{writing=null}
+}
+for(const event of ['change','input','paste','drop'])document.addEventListener(event,e=>{
+ if(e.target.closest('main'))scheduleEdit()
+},true)
+window.addEventListener('blur',()=>{if(pendingEdit)flushEdits().catch(e=>toast(e.message))})
 function weightField(obj,k,mod,base){
  const title=t('自定义','Custom ')+mod
  const label=v=>(v||t('默认 ','Default ')+base)+' ×'
  const idx=bind(el=>{el.nextElementSibling.textContent=label(el.value)})
  return field(obj,k,title,'decimal',label(obj[k])).replace('(this)"','(this);handlers['+idx+'](this)"')
+}
+function exchangeBar(kind){
+ const title=kind==='pool'?t('图池','Pool'):t('规则','Rules')
+ return row(B(t('导入','Import ')+title+' JSON',()=>transferPart(kind,false),'small')+B(t('导出','Export ')+title+' JSON',()=>transferPart(kind,true),'plain small'),'partTools')
+}
+function transferPart(kind,out){
+ const isPool=kind==='pool',d=$('dialog')
+ const obj=isPool?{pool:g.pool,qualFM:!!g.qualFM,factors:g.factors,hdFactors:g.hdFactors,q:g.q,stage:g.name}:{common:p.common,ez:p.ez,nf:p.nf,score:p.score}
+ const v={json:out?JSON.stringify({kind,version:appVersion,data:obj}):''}
+ d.innerHTML='<h2>'+t(isPool?'图池 JSON':'规则 JSON',isPool?'Pool JSON':'Rules JSON')+'</h2>'+field(v,'json','','area')+'<footer>'+B(t('关闭','Close'),()=>d.close())+B(out?t('复制','Copy'):t('导入','Import'),async()=>{
+ const box=d.querySelector('textarea')
+ if(out){box.select();document.execCommand('copy');return}
+ const file=JSON.parse(box.value,(k,v)=>['__proto__','constructor','prototype'].includes(k)?undefined:v)
+ const data=file.data
+ if(file.kind!==kind||!data)throw Error('Invalid JSON type')
+ const current=copy(p),index=j
+ if(isPool){
+ if(data.q!==g.q||typeof data.pool!=='string'||!data.pool.trim())throw Error(t('图池类型不一致','Pool type mismatch'))
+ const previous=g.qualFM
+ try{g.qualFM=!!data.qualFM;poolText(parsePool(data.pool,g.q),g.q)}finally{g.qualFM=previous}
+ for(const weights of [data.factors,data.hdFactors])for(const value of Object.values(weights||{}))if(value&&!(+value>0&&+value<10000))throw Error('Invalid multiplier')
+ Object.assign(current.stages[index],{pool:data.pool,qualFM:!!data.qualFM,factors:data.factors||{},hdFactors:data.hdFactors||{}})
+ delete current.stages[index].lists
+ }else{
+ if(!data.common?.opt||!(+data.ez>0)||![0,3].includes(data.score))throw Error('Invalid rules')
+ const mergeKnown=(dst,src)=>Object.fromEntries(Object.entries(dst).map(([k,v])=>[k,Object.hasOwn(src,k)?src[k]:v]))
+ current.common={...mergeKnown(p.common,data.common),opt:mergeKnown(p.common.opt,data.common.opt)}
+ current.ez=data.ez;current.nf=!!data.nf;current.score=data.score
+ }
+ d.close()
+ if(!await compatible(file.version))return
+ modal(t('确认替换？','Replace?'),isPool?data.stage+' → '+g.name:t('本赛事的裁判规则、计时和倍率将更新。','Replace referee rules, timers and weights.'),async()=>{
+ const saved=isSaved();openP(current,step,index);if(saved)await save(!$('main [data-verification="delayed"]'))
+ })
+ },'primary')+'</footer>'
+ d.showModal()
 }
 
 
