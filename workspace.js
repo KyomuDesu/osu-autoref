@@ -9,14 +9,16 @@ const section=(title,body)=>'<section class="ruleBlock"><h3>'+E(title)+'</h3><di
 function rulesPage(){
  let c=p.common,o=c.opt
  c.sameEZ??=true;c.perMap??=p.stages.some(s=>Object.keys(s.factors||{}).length>0);c.ezhd??=p.ez
- let policies={paired:t('高点选先 Pick 后 Ban 或先 Ban 后 Pick','Winner chooses first Pick or first Ban'),ref:t('Roll 后裁判录入','Referee after rolls'),split:t('高点定 Pick 顺序，低点定 Ban 顺序','High decides Pick'),reverse:t('高点定 Ban 顺序，低点定 Pick 顺序','High decides Ban'),choose:t('高点任选一项，另一项归对方','Winner chooses one right'),both:t('高点决定两项','Winner decides both'),direct:t('高点先选，低点先禁','High picks, low bans'),fixed:t('固定先手','Fixed')}
+ let policies={paired:t('高点选先 Pick 后 Ban 或先 Ban 后 Pick','Winner picks first or bans first'),ref:t('Roll 后裁判录入','Referee decides after the roll'),split:t('高点定 Pick 顺序，低点定 Ban 顺序','High roll: Pick order · Low: Ban order'),reverse:t('高点定 Ban 顺序，低点定 Pick 顺序','High roll: Ban order · Low: Pick order'),choose:t('高点任选一项，另一项归对方','Winner chooses which order to set'),both:t('高点决定两项','Winner sets both orders'),direct:t('高点先选，低点先禁','Higher roll picks first, lower bans first'),fixed:t('固定先手','Fixed')}
  let state={policy:c.order=='fixed'?'fixed':c.order=='high'?'direct':c.reverse?'reverse':c.roll_policy}
- let html=line(t('Roll 决定权','Roll priority'),field(state,'policy','',policies,'',()=>{
+ let html=line(t('!roll 胜方决定权','!roll win condition'),field(state,'policy','',policies,'',()=>{
   let k=state.policy;c.order=k=='fixed'?'fixed':k=='direct'?'high':'choice';c.roll_policy=['both','choose','ref','paired'].includes(k)?k:'split';c.reverse=k=='reverse';refresh()
  }),'')
+ if(p.size>1){
  html+=line(t('允许队员代 Pick','Allow team members to pick'),flag(o,'team_pick'))
  html+=line(t('允许队员代 Ban','Allow team members to ban'),flag(o,'team_ban'))
- html+=line(t('重赛核对原阵容','Check replay roster'),flag(o,'lock_replay'))
+ html+=line(t('重赛核对原阵容','Require the same lineup for replays'),flag(o,'lock_replay'))
+ }
  const access=html
  html=line(t('允许 EZ','Allow EZ'),flag(o,'allow_ez'))
  if(o.allow_ez){
@@ -26,8 +28,8 @@ function rulesPage(){
  }
  const weights=html;html=''
  let sides={red:t('红方','Red'),blue:t('蓝方','Blue')}
- if(c.order=='fixed')for(let k of ['pick','ban'])html+=line(k=='pick'?t('先选','First pick'):t('先禁','First ban'),choice(c,k,sides))
- html+=line(t('保图先手','First protect'),choice(c,'protect',{pick:t('跟 Pick','Follow Pick'),ban:t('跟 Ban','Follow Ban'),...sides,private:t('裁判录入','Referee entry')}))
+ if(c.order=='fixed')for(let k of ['pick','ban'])html+=line(k=='pick'?t('先选','First Pick'):t('先禁','First Ban'),choice(c,k,sides))
+ html+=line(t('保图先手','First Protect'),choice(c,'protect',{pick:t('跟 Pick','Same as Pick'),ban:t('跟 Ban','Same as Ban'),...sides,private:t('裁判录入','Referee entry')}))
  for(let [k,n,name] of [['pick_limit','nm_limit',t('同 Mod 连续 Pick 上限','Consecutive picks per mod')],['ban_limit','nm_ban',t('同 Mod 累计 Ban 上限','Total bans per mod')]]){
   let v={limit:o[k],except:o[n]===0},act=k==='pick_limit'?'Pick':'Ban'
   html+=line(name,row(field(v,'limit','',{1:t(`最多 1 次（禁止 Double ${act}）`,`Up to 1 (No Double ${act})`),2:t(`最多 2 次（禁止 Triple ${act}）`,`Up to 2 (No Triple ${act})`),3:t('最多 3 次','Up to 3'),0:t('不限','Unlimited')},'',()=>{o[k]=v.limit;if(!v.except)o[n]=v.limit;refresh()})+(o[k]?field(v,'except',t('NM 例外','Exclude NM'),'check','',()=>{o[n]=v.except?0:o[k];refresh()}):'')),k=='pick_limit'?'':'')
@@ -41,7 +43,7 @@ function rulesPage(){
   if(p.size>1&&o.allow_ez)html+=line(t('EZHD 计两个 Mod，不代替 HD','EZHD counts twice, not as HD'),flag(o,'ezhd_two'))
   if(p.size>1)html+=(o.allow_ez?line(o.ezhd_two?t('EZ 可代替 HD','EZ as HD'):t('EZ / EZHD 可代替 HD','EZ / EZHD as HD'),flag(o,'ez_as_hd')):'')+line(t('HDHR 计入 HR','HDHR as HR'),flag(o,'combo_as_hr'))
  }
- return (!isSaved()?ruleFiles():'')+(p.stages.some(v=>!v.q)?section(t('先手与权限','Order & permissions'),access)+section(t('禁选限制','Draft limits'),draft):'')+section(t('EZ 倍率','EZ multipliers'),weights)+(html?section(t('FM 阵容','FM lineup'),html):'')
+ return (!isSaved()?ruleFiles():'')+(p.stages.some(v=>!v.q)?section(t('先手与权限','Order & permissions'),access)+section(t('禁选限制','Draft limits'),draft):'')+section(t('EZ 倍率','EZ multipliers'),weights)+(html?section(p.size===1?t('FM 要求','FM requirements'):t('FM 阵容','FM lineup requirements'),html):'')
 }
 function poolPage(details){
  let o=p.common.opt
@@ -65,31 +67,31 @@ function poolPage(details){
  out+=exchangeBar('pool')+poolEditor()
  if(weighted(g)){
   let saved=db.profiles.some(x=>x.id===p.id)
-  if(o.allow_ez&&p.common.perMap&&saved&&g.pool&&g.pool!='!invalid')out+=line(t('单图倍率','Map multipliers'),B(t('查看谱面列表 →','View maps →'),()=>navigate(10),'small'))
+  if(o.allow_ez&&p.common.perMap&&saved&&g.pool&&g.pool!='!invalid')out+=line(t('单图倍率','Per-map multipliers'),B(t('查看谱面列表 →','View maps →'),()=>navigate(10),'small'))
  }
  return out
 }
 function timePage(){
  let c=p.common,o=c.opt
- let exp={random:t('自动随机抽取可用图','Auto-draw an available map'),transfer:t('移交对方，再超时找裁判','Transfer once, then referee'),ref:t('呼叫裁判','Call referee')}
+ let exp={random:t('自动随机抽取可用图','Choose a random eligible map'),transfer:t('移交对方，再超时找裁判','Pass the turn once, then call a referee'),ref:t('呼叫裁判','Call a referee')}
  let out='<div class="time-line labels"><span></span><span>'+t('时限（秒）','Limit (s)')+'</span><span>'+t('超时后','On expiry')+'</span></div>'
  for(let k of ['ban','pick','protect'])out+='<div class="time-line"><strong>'+k[0].toUpperCase()+k.slice(1)+'</strong>'+(k=='pick'?slim(c,'draft'):slim(o,k+'_seconds'))+field(o,k+'_expire','',k=='pick'?exp:{skip:t('放弃本次机会','Skip this turn'),...exp})+'</div>'
  out+=line(t('准备时间（秒）','Ready time (s)'),row(slim(c,'ready',t('普通图','Regular'))+slim(o,'tb_seconds','TB')))
- out+=line(t('准备超时','Ready timeout'),choice(o,'force',{false:t('呼叫裁判','Call referee'),true:t('阵容齐全时强开','Force with valid lineup')}))
- out+=line(t('资格赛 !timeout','Qualifier !timeout'),row(slim(o,'qual_pause_count',t('每人每场','Per player'))+slim(o,'qual_pause_seconds',t('秒','Seconds'))),t('每完成两张常规图，在下一张准备时提醒。','Reminder after every two regular maps, before the next.'))
- out+=line(t('正赛 !timeout','Match !timeout'),row(slim(o,'pause_count',t('每队每场','Per side'))+slim(o,'per_game',t('每队每图次数','Per team per map'))+slim(o,'pause_seconds',t('秒','Seconds'))))
- out+=line(t('允许队员申请暂停','Team members may request timeout'),flag(o,'team_timeout'))
+ out+=line(t('准备超时','Ready timeout'),choice(o,'force',{false:t('呼叫裁判','Call referee'),true:p.size===1?t('双方到场后强开','Start if both players are present'):t('阵容齐全时强开','Start with a full lineup')}))
+ out+=line(t('资格赛 !timeout','Qualifier !timeout'),row(slim(o,'qual_pause_count',t('每人每场','Per player per match'))+slim(o,'qual_pause_seconds',t('秒','Seconds'))),t('每完成两张常规图，在下一张准备时提醒。','Show a reminder before the next map after every two regular maps.'))
+ out+=line(t('正赛 !timeout','Match !timeout'),row(slim(o,'pause_count',p.size===1?t('每人每场','Per player per match'):t('每队每场','Per team per match'))+slim(o,'per_game',p.size===1?t('每人每图','Per player per map'):t('每队每图次数','Per team per map'))+slim(o,'pause_seconds',t('秒','Seconds'))))
+ if(p.size>1)out+=line(t('允许队员申请暂停','Allow team members to request a timeout'),flag(o,'team_timeout'))
  out+=line(t('TB 禁用暂停','Disable timeout on TB'),flag(o,'no_tb_timeout'))
- out+=line(t('正赛提醒间隔（秒）','Match reminder interval (s)'),slim(o,'reminder'),t('提示 !timeout 和 !ref，填 0 关闭。','Remind players about !timeout and !ref. Set 0 to disable.'))
+ out+=line(t('正赛提醒间隔（秒）','Match reminder interval (s)'),slim(o,'reminder'),t('提示 !timeout、!unpause 和 !ref，填 0 关闭。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
  return out
 }
 function dcPage(){
  let o=p.common.opt,selection={mode:!o.auto_abort?'off':o.percentage?(o.abort_seconds?'both':'ratio'):'time'}
  let v=selection.mode
  o.abort_count??=1
- return line(t('掉线时执行 !mp abort','Disconnect · !mp abort'),choice(selection,'mode',{time:t('秒数','Time'),ratio:t('掉血时长占比','Hit length'),both:t('取较早者','Earlier'),off:t('仅提醒','Notify')},()=>{let k=selection.mode;o.auto_abort=k!='off';o.percentage=['ratio','both'].includes(k)?15:0;o.abort_seconds=k=='ratio'?0:30;refresh()}))+
+ return line(t('掉线时执行 !mp abort','Disconnect · !mp abort'),choice(selection,'mode',{time:t('秒数','Time'),ratio:t('掉血时长占比','% of hit length'),both:t('取较早者','Whichever comes first'),off:t('仅提醒','Notify referee only')},()=>{let k=selection.mode;o.auto_abort=k!='off';o.percentage=['ratio','both'].includes(k)?15:0;o.abort_seconds=k=='ratio'?0:30;refresh()}))+
  (v!='off'?line(t('从开图算起','From map start'),row((v!='ratio'?slim(o,'abort_seconds',t('秒','Seconds')):'')+(v!='time'?slim(o,'percentage','%'):'')),o.percentage?t('按掉血时间计算需要 OAuth','OAuth required for hit length'):''):'')+
- (v!='off'?line(t('每队每场自动 abort 次数','Auto-aborts per team per match'),slim(o,'abort_count',t('次','Limit'))):'')
+ (v!='off'?line(p.size===1?t('每人每场自动 abort 次数','Auto-aborts per player per match'):t('每队每场自动 abort 次数','Auto-aborts per team per match'),slim(o,'abort_count',t('次','Limit'))):'')
 }
 function gameTitle(m){
  if(p.stages.find(v=>v.sid===m.sid)?.q)return 'Lobby '+m.room
@@ -144,10 +146,10 @@ function matchList(){
 }
 function gamePage(m){
  let F=(k,l,type='text',fn=null)=>field(m,k,l,type,'',fn)
- let out=line(t('开赛时间','Start'),choice(m,'scheduled',{false:t('到齐开始','On arrival'),true:t('指定时间','Scheduled')}))
+ let out=line(t('开赛时间','Start'),choice(m,'scheduled',{false:t('到齐开始','When everyone arrives'),true:t('指定时间','Scheduled')}))
  if(m.scheduled){
-  out+=row(F('date',t('日期','Date'),'date')+F('time',t('时间','Time'),'time')+F('tz',t('时区','Zone'),opts(...db.zones)),'gap')
-  if(!g.q)out+=line(t('到场要求','Check-in'),choice(m,'full',{true:t('上场人数和队长','Lineup & captains'),false:t('仅队长','Captains')}))
+  out+=row(F('date',t('日期','Date'),'date')+F('time',t('时间','Time'),'time')+F('tz',t('时区','Time zone'),opts(...db.zones)),'gap')
+  if(!g.q&&p.size>1)out+=line(t('到场要求','Check-in'),choice(m,'full',{true:t('上场人数和队长','Lineup & captains'),false:t('仅队长','Captains')}))
   for(let [i,pair] of m.penalties.entries())out+=line(t('迟到（分钟）','Late (min)'),row(slim(pair,0)+field(pair,1,'',{warn:t('提醒','Warn'),ref:t('找裁判','Review'),...(g.q?{absent:t('记缺席','Absent')}:{ban:t('扣一次 Ban','Lose Ban'),protect:t('扣一次 Protect','Lose Protect'),both:t('Ban 和 Protect 各扣一次','Lose Ban and Protect'),ff:t('判负','Forfeit')})})+B('×',()=>{m.penalties.splice(i,1);refresh()},'plain')))
   out+=B(t('＋ 添加处罚','＋ Add penalty'),()=>{m.penalties.push([(m.penalties.at(-1)?.[0]||0)+5,'warn']);refresh()},'small gap')
  }
@@ -162,9 +164,11 @@ function gamePage(m){
   if(!rooms.includes(m.room))m.room=rooms[0]||''
   out+=line('Lobby',F('room','',opts(...rooms),refresh))+field(m.rosters,m.room,t('名单','Roster'),'area',numericHint())+line(t('允许临时加入','Allow walk-ins'),flag(m,'walkins'))
  }else{
-  out+=note(t('每行一人，首行为队长。纯数字游戏名写 @970，UID 写 #970。','One per line, captain first. Numeric names use @970 and UIDs use #970.'))+grid(['red','blue'].map(k=>'<div class="team '+k+'"><b>'+t(k=='red'?'红方':'蓝方',k=='red'?'Red':'Blue')+'</b>'+(Object.keys(p.bank||{}).length?rosterSelect(k,p.bank,''):'')+(p.size>1?F(k+'Name',t('队名','Name')):'')+F(k,t('名单 · 队长在首行','Roster · captain first'),'area')+'</div>').join(''),'gap')
+  if(p.size===1){
+   out+=note(t('纯数字游戏名写 @970，UID 写 #970。','Use @970 for a numeric username and #970 for a UID.'))+grid(['red','blue'].map(k=>'<div class="team '+k+'">'+F(k,k==='red'?t('红方选手','Red player'):t('蓝方选手','Blue player'),/[\n\r]/.test(m[k])?'area':'text')+'</div>').join(''),'gap')
+  }else out+=note(t('每行一人，首行为队长。纯数字游戏名写 @970，UID 写 #970。','One per line, captain first. Numeric names use @970 and UIDs use #970.'))+grid(['red','blue'].map(k=>'<div class="team '+k+'"><b>'+(k==='red'?t('红方','Red'):t('蓝方','Blue'))+'</b>'+(p.size>1?F(k+'Name',t('队名','Team name')):'')+F(k,t('名单 · 队长在首行','Roster · captain first'),'area')+'</div>').join(''),'gap')
  }
- return out+'<details class="pref"><summary>'+t('个人倍率与已有房号','Player multipliers & existing room')+'</summary>'+F('mult',t('个人倍率 · 例如 Kyomu = 1.1','Player = 1.1'),'area')+F('channel',t('已有房号 · 留空新建','Room ID · blank creates one'))+'</details>'
+ return out+'<details class="pref"><summary>'+t('个人倍率与已有房号','Player multipliers & existing room')+'</summary>'+F('mult',t('个人倍率 · 例如 Kyomu = 1.1','Player multiplier · e.g. Kyomu = 1.1'),'area')+F('channel',t('已有房号 · 留空新建','Room ID · leave blank to create a room'))+'</details>'
 }
 function numericHint(){
  return t('每行一人。纯数字游戏名写 @970，数字 UID 写 #970。','One per line. Use @970 for a numeric username and #970 for a UID.')
@@ -188,7 +192,7 @@ function reviewPage(m){
  let name=gameTitle(m)
  const review=g.q?numericReview(m):''
  if(review)return review
- return '<div class="score">'+E((p.short||p.name)+': '+name)+'</div>'+line(t('开始','Start'),E(m.scheduled?m.date+' '+m.time+' '+m.tz:t('到齐后','On arrival')))+line(stageLabel(g),badge(g.q?'Qualifiers':'BO'+(1+2*g.actions.filter(k=>k=='pick').length)))+'<pre>'+E(g.q?m.rosters[m.room]:m.red+'\n—\n'+m.blue)+'</pre>'+
+ return '<div class="score">'+E((p.short||p.name)+': '+name)+'</div>'+line(t('开始','Start'),E(m.scheduled?m.date+' '+m.time+' '+m.tz:t('到齐后','When everyone arrives')))+line(stageLabel(g),badge(g.q?'Qualifiers':'BO'+(1+2*g.actions.filter(k=>k=='pick').length)))+'<pre>'+E(g.q?m.rosters[m.room]:m.red+'\n—\n'+m.blue)+'</pre>'+
  row(B(t('检查配置 / API','Validate'),async()=>modal(t('检查通过','Validated'),(await api('verify',{p,j,auth})).join('\n')))+(p.sample?'':db.account?B(t('连接房间','Go live'),()=>modal(t('确认邀请？','Confirm invitations'),(m.channel||((p.short||p.name)+': '+name))+'\n\n'+(g.q?m.rosters[m.room]:[m.red,m.blue].map(r=>p.invite=='captains'?r.split(/[\n,，]/)[0]:r).join('\n')),()=>start('live')),'primary'):B(t('登录后开赛','Sign in to start'),()=>go('login'),'primary')),'gap')
 }
 function edit(){
@@ -268,14 +272,14 @@ function weightField(obj,k,mod,base){
  return field(obj,k,title,'decimal',label(obj[k])).replace('(this)"','(this);handlers['+idx+'](this)"')
 }
 function exchangeBar(kind){
- const title=kind==='pool'?t('图池','Pool'):t('规则','Rules')
+ const title=kind==='pool'?t('图池','Mappool'):t('规则','Rules')
  return row(B(t('导入','Import ')+title+' JSON',()=>transferPart(kind,false),'small')+B(t('导出','Export ')+title+' JSON',()=>transferPart(kind,true),'plain small'),'partTools')
 }
 function transferPart(kind,out){
  const isPool=kind==='pool',d=$('dialog')
  const obj=isPool?{pool:g.pool,qualFM:!!g.qualFM,factors:g.factors,hdFactors:g.hdFactors,q:g.q,stage:g.name}:{common:p.common,ez:p.ez,nf:p.nf,score:p.score}
  const v={json:out?JSON.stringify({kind,version:appVersion,data:obj}):''}
- d.innerHTML='<h2>'+t(isPool?'图池 JSON':'规则 JSON',isPool?'Pool JSON':'Rules JSON')+'</h2>'+field(v,'json','','area')+'<footer>'+B(t('关闭','Close'),()=>d.close())+B(out?t('复制','Copy'):t('导入','Import'),async()=>{
+ d.innerHTML='<h2>'+(isPool?t('图池 JSON','Mappool JSON'):t('规则 JSON','Rules JSON'))+'</h2>'+field(v,'json','','area')+'<footer>'+B(t('关闭','Close'),()=>d.close())+B(out?t('复制','Copy'):t('导入','Import'),async()=>{
  const box=d.querySelector('textarea')
  if(out){box.select();document.execCommand('copy');return}
  const file=JSON.parse(box.value,(k,v)=>['__proto__','constructor','prototype'].includes(k)?undefined:v)
@@ -283,7 +287,7 @@ function transferPart(kind,out){
  if(file.kind!==kind||!data)throw Error('Invalid JSON type')
  const current=copy(p),index=j
  if(isPool){
- if(data.q!==g.q||typeof data.pool!=='string'||!data.pool.trim())throw Error(t('图池类型不一致','Pool type mismatch'))
+ if(data.q!==g.q||typeof data.pool!=='string'||!data.pool.trim())throw Error(t('图池类型不一致','Mappool type mismatch'))
  const previous=g.qualFM
  try{g.qualFM=!!data.qualFM;poolText(parsePool(data.pool,g.q),g.q)}finally{g.qualFM=previous}
  for(const weights of [data.factors,data.hdFactors])for(const value of Object.values(weights||{}))if(value&&!(+value>0&&+value<10000))throw Error('Invalid multiplier')
@@ -297,7 +301,7 @@ function transferPart(kind,out){
  }
  d.close()
  if(!await compatible(file.version))return
- modal(t('确认替换？','Replace?'),isPool?data.stage+' → '+g.name:t('本赛事的裁判规则、计时和倍率将更新。','Replace referee rules, timers and weights.'),async()=>{
+ modal(t('确认替换？','Replace?'),isPool?data.stage+' → '+g.name:t('本赛事的裁判规则、计时和倍率将更新。','This will replace the referee rules, timers and multipliers.'),async()=>{
  const saved=isSaved();openP(current,step,index);if(saved)await save(!$('main [data-verification="delayed"]'))
  })
  },'primary')+'</footer>'

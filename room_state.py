@@ -89,6 +89,10 @@ def observe(r,msg):
             elif s["phase"] in ("ready","draft","lobby") and not s.get("manual") and not s.get("call"):
                 r.arm(max(.01,deadline-now))
     elif msg.rstrip(".!") in ("Countdown finished","Aborted the countdown","Countdown aborted","Aborted the match start timer","Aborted the timer","Match start timer aborted"):
+        # A delayed finish for the previous countdown must not erase the new one.
+        if msg.rstrip(".!")=="Countdown finished" and view.get("until",0)>now+2 and (
+                s.get("break_pending") or s.get("extra_active") or view.get("clock")=="start"):
+            return
         view["until"]=0
         if view.get("status")=="starting":view["status"]="waiting"
         if "abort" in msg.lower() and s["phase"] in ("draft","ready","lobby"):

@@ -1,6 +1,6 @@
 let unlocked=false,editingGame=null,dragged=null
 const txt=(zh,en)=>E(t(zh,en))
-const pages=()=>[t('赛事信息','Tournament'),t('上场人数与计分','Players & scoring'),t('阶段编排','Stages'),t('录入图池','Pools'),t('裁判规则','Rules'),t('计时与暂停','Timers'),t('掉线处理','Disconnects'),t('比赛日程','Matches'),t('安排比赛','Schedule'),t('核对开赛','Review'),t('谱面倍率','Map weights')]
+const pages=()=>[t('赛事信息','Tournament'),t('上场人数与计分','Players & scoring'),t('阶段编排','Stages'),t('录入图池','Mappools'),t('裁判规则','Rules'),t('计时与暂停','Timers'),t('掉线处理','Disconnects'),t('比赛日程','Matches'),t('安排比赛','Schedule'),t('核对开赛','Review'),t('谱面倍率','Map multipliers')]
 function choice(obj,k,options,on=refresh){
  return '<div class="segments">'+Object.entries(options).map(([val,name])=>B(name,()=>{obj[k]=typeof obj[k]=='boolean'?val==='true':typeof obj[k]=='number'?+val:val;on()},String(obj[k])==val?'picked':'')).join('')+'</div>'
 }
@@ -82,14 +82,15 @@ function currentGame(){return p.games.find(x=>x.id==p.current&&x.sid==g.sid)}
 let previousPage='home';function goBack(){go(previousPage)}
 function draw(keep=false){
  let motion=captureView();let y=$('main').scrollTop
- handlers=[]
+ // An open dialog still owns callbacks from the previous render.
+ if(!$('dialog').open)handlers=[]
  if(p){initRounds(p);g=p.stages[j]}
  document.documentElement.lang=zh?'zh':'en'
  document.body.dataset.view=screen
  document.body.dataset.step=screen=='edit'?step:''
  let brand='<svg viewBox="0 0 32 32" width="29" height="29"><circle cx="16" cy="16" r="14" stroke="#18b99c" stroke-width="3" fill="none"/><path d="M2 17h8l4-8 5 14 4-9h7" stroke="#087763" stroke-width="3" fill="none"/></svg> AutoRef'
  $('header').innerHTML=screen=='login'?'':row(B(brand,()=>go('home'),'plain wordmark',true)+(screen=='edit'?B(t('赛事库','Library'),()=>go('home'),'plain small'):'')+(screen=='edit'?'<span class="crumb">/</span><b>'+E(p.short||p.name||t('新建赛事','New tournament'))+'</b>':''))+
- row((screen==='live'?B(t('← 返回','← Back'),()=>endedDesk()||state.s?.phase==='done'?leaveDesk():go('home'),'small'):'')+(state.s&&!endedDesk()?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed||screen!=='live'?'':B(state.s.manual?t('恢复自动','Automate'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger')):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="white"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
+ row((screen==='live'?B(t('← 返回','← Back'),()=>endedDesk()||state.s?.phase==='done'?leaveDesk():go('home'),'small'):'')+(state.s&&!endedDesk()?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed||screen!=='live'?'':B(state.s.manual?t('恢复自动','Resume auto-ref'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger')):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="white"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
  let html=({login:loginScreen,account:settingsScreen,home:library,edit:edit,live:live}[screen])()
  renderTabs();drawRooms()
  $('main').innerHTML='<article>'+html+'</article>'
@@ -123,13 +124,13 @@ function preference(values){Object.assign(prefs,values);return api('preferences'
 function ring(){if((prefs.volume??50)>0)api('ring',{volume:prefs.volume??50}).catch(()=>{})}
 function previewVolume(v){prefs.volume=Number(v);clearTimeout(previewTimer);previewTimer=setTimeout(()=>{preference({volume:prefs.volume,sound:true});ring()},90)}
 function settingsScreen(){
- return head('AutoRef   /   Beta v1.2',t('设置','Settings'),'')+
+ return head('AutoRef   /   Beta v1.2.1',t('设置','Settings'),'')+
  line(t('裁判账号','Account'),db.account?B(t('退出并忘记密码','Sign out & forget'),async()=>{await api('logout');db.account=db.nick=auth.nick=auth.pw=auth.secret='';unlocked=false;go('login')},'small'):B(t('登录','Sign in'),()=>go('login'),'small'),db.account||t('离线模式','Offline'))+
  line(t('界面语言','Interface language'),B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'small'))+
  apiForm()+
  (state.s&&!endedDesk()?line(t('当前房间','Active room'),B(t('停止执裁','Stop refereeing'),()=>modal(t('停止执裁？','Stop refereeing?'),t('退出 IRC，保留房间和本地记录。','Leave IRC and keep the room open.'),leaveDesk),'small danger')):'')+
  line(t('裁判提示音','Referee alerts'),'<div class="audioControl"><input aria-label="'+t('裁判提示音','Referee alerts')+'" type="range" min="0" max="100" value="'+(prefs.volume??50)+'" oninput="previewVolume(this.value)"></div>')+
- line(t('诊断与比赛记录','Match diagnostics'),B(t('导出日志','Export logs'),async()=>modal(t('文件已保存','Saved'),await api('export')),'small'),t('包含名单和房间聊天，请谨慎分享。','Includes rosters and room chat.'))
+ line(t('诊断与比赛记录','Match diagnostics'),B(t('导出日志','Export logs'),async()=>modal(t('文件已保存','Saved'),await api('export')),'small'),t('包含名单和房间聊天，请谨慎分享。','Includes rosters and room chat. Review before sharing.'))
 }
 function library(){
  let rooms=db.games.length?card(t('未结束的房间','Open rooms'),db.games.map(([key,ch,r])=>line(ch,row(B(t('归档','Archive'),()=>modal(t('归档本地记录？','Archive locally?'),ch,async()=>{await api('archive',{key});db.games=db.games.filter(a=>a[0]!==key);refresh()}),'plain small')+B(t('恢复','Resume'),()=>db.account?start('restore',key):go('login'),'small')),r)).join('')):''
@@ -169,10 +170,10 @@ function overview(){
  '<div class="roomSample"><small>'+t('房名预览','Room preview')+'</small><b id="titlePreview">'+E(p.short||p.name||'ZKC3')+': (Player A) vs (Player B)</b></div>'+(isSaved()?'<h3 class="formatTitle">'+pages()[1]+'</h3>'+formatPage()+deleteButton(p):'')
 }
 function formatPage(){
- return line(t('每队上场人数','Players per side'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{p.ts=Math.max(p.size,p.ts);refresh()}))+
- line(t('名单容量','Team capacity'),slim(p,'ts'),'')+
- line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','Everyone'),captains:t('队长','Captains')}))+
- (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team VS',true:'Head to Head'})): '')+
+ return line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{p.ts=Math.max(p.size,p.ts);refresh()}))+
+ (p.size>1?line(t('队伍人数上限','Team Size'),slim(p,'ts'),'')+
+ line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','Everyone'),captains:t('仅队长','Captains only')})):'')+
+ (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team Vs',true:'Head-to-Head'})): '')+
  line(t('计分模式','Scoring'),choice(p,'score',{3:'ScoreV2',0:'Score'}),'osu!standard')+
  line('No Fail',choice(p,'nf',{true:t('强制','Required'),false:t('不强制','Optional')}))
 }
@@ -185,6 +186,7 @@ function removeStage(i){
  d.innerHTML='<h2>'+t('删除阶段？','Delete stage?')+'</h2><p>'+E(stageLabel(s))+' · '+games.length+t(' 场比赛',' matches')+'</p>'+purgeCheck()+'<footer>'+B(t('取消','Cancel'),()=>d.close())+B(t('删除阶段','Delete stage'),async()=>{
  const purge=$('#purgeRecords').checked,old=copy(p),index=j
  d.close()
+ if(p.stages[i]!==s||p.stages.length<=1||games.some(gameInUse))return toast(t('阶段已变化，请重新确认','Stage changed. Please try again.'))
  p.stages.splice(i,1);p.games=p.games.filter(m=>m.sid!==s.sid)
  if(games.some(m=>m.id===p.current))p.current=''
  j=Math.max(0,Math.min(j-(i<j?1:0),p.stages.length-1));g=p.stages[j]
@@ -223,7 +225,7 @@ function stageEditor(){
  let out=row(bar+B('＋',add,'small'))+row(B(t('＋ 资格赛','＋ Qualifiers'),()=>{p.stages.unshift(stage(true));changeStage(0)},'plain small')+
  (!p.stages.some(s=>s.name==='Round of 32')?B('Round of 32 → Grand Finals',addElim,'plain small'):'')+
  '','gap')
- out+='<div class="line"></div>'+row(field(g,'name',t('阶段名称','Stage'),'text','',refresh)+field(g,'abbr',t('简称（选填）','Short name (optional)'),'text','',refresh)+(q?'':badge(t('正赛','Match'))+'<div class="grow"></div><b class="bo">BO'+(act.filter(a=>a=='pick').length*2+1)+'</b>'))
+ out+='<div class="line"></div>'+row(field(g,'name',t('阶段名称','Stage name'))+field(g,'abbr',t('简称（选填）','Short name (optional)'))+(q?'':badge(t('正赛','Match'))+'<div class="grow"></div><b class="bo">BO'+(act.filter(a=>a=='pick').length*2+1)+'</b>'))
  if(q)return out+line(t('资格赛 FM 图池','Qualifier FM'),'<button role="switch" aria-checked="'+!!g.qualFM+'" class="toggle '+(g.qualFM?'on':'')+'" onclick="handlers['+bind(()=>{if(g.qualFM&&(/\[FM\]/.test(g.pool)||g.lists?.FM?.trim()))return toast(t('请先清空 FM 图池','Clear FM maps first'));g.qualFM=!g.qualFM;if(g.lists)g.lists.FM??='';refresh()})+']()"><span></span></button>')+'<div class="qual-config">'+grid(field(g,'groups',t('房间组','Lobby groups'),'text','A4 = A1–A4　·　C12 = C1–C12')+field(g,'extra',t('加赛房间','Extra lobbies'),'text','EX4 = EX1–EX4')+slim(g,'passes','Runs'),'gap')+'</div>'
 
  return out+row(['protect','ban','pick'].map(k=>chip(k)).join(''),'gap')+
@@ -283,7 +285,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='1.2'
+const appVersion='1.2.1'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{
@@ -308,7 +310,7 @@ async function guardedSync(args){
 }
 function syncOptions(upload){
  const d=$('dialog'),link=prefs.links[p.id],v={},id=p.id
- const list=[['games',t('比赛场次与名单','Matches and rosters')],['pools',t('图池与单图倍率','Pools and weights')],['rules',t('赛事规则与计时','Rules and timers')]]
+ const list=[['games',t('比赛场次与名单','Matches and rosters')],['pools',t('图池与单图倍率','Mappools and map multipliers')],['rules',t('赛事规则与计时','Rules and timers')]]
  d.innerHTML='<h2>'+E((upload?t('上传至 ','Upload to '):t('更新自 ','Update from '))+link.repo)+'</h2>'+list.map(([k,title])=>{v[k]=!link.parts||link.parts.includes(k);return '<div class="syncOption">'+field(v,k,title,'check')+'</div>'}).join('')+'<footer>'+B(t('取消','Cancel'),()=>d.close())+B(upload?t('确认上传','Upload'):t('确认更新','Update'),async()=>{
  const parts=Object.keys(v).filter(k=>v[k]);if(!parts.length)return toast(t('请选择内容','Select content'))
  d.close();await syncEvent(id,upload,false,parts)},'primary')+'</footer>'

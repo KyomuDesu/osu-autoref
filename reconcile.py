@@ -92,7 +92,7 @@ def apply(r,d):
     for k in ("aliases","bindings","display_names","room_view"):
         if k in s:p[k]=s[k]
     s.update(p)
-    for k in ("call","reload_map","ref_order","rewound","forfeit","winner","start_sent","needs_sync","extra_time","extra_active","break_issue","break_pending","break_end","break_sent","break_finished","replay_ids"):
+    for k in ("call","reload_map","ref_order","rewound","forfeit","winner","start_sent","needs_sync","extra_time","extra_active","break_owner","break_issue","break_pending","break_end","break_sent","break_finished","replay_ids"):
         if k not in p:s.pop(k,None)
     r.snapshot=r.deferred=None
     r.record(["corrected",summary])

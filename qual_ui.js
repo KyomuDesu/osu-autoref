@@ -75,13 +75,13 @@ function qualifierActions(available,undo){
   if(s.makeup&&s.phase==='ready')buttons+=B(t('确认弃补','Waive'),()=>modal(t('确认放弃本次补图？','Waive these make-ups?'),s.queue.filter(j=>j.index===s.makeup.index&&!j.later&&!s.slots?.some(v=>v.uid===j.uid&&v.ready)).map(j=>j.name).join(', '),()=>act('waive')),'small')
   if(s.phase==='review'){
    if(s.key&&!s.needs_sync)buttons+=action(t('重赛','Replay'),'replay')
-   if(!s.aborted&&!s.makeup&&Object.keys(s.scores||{}).length)buttons+=action(t('保留成绩并补图','Keep scores & make up'),'makeup')
+   if(!s.aborted&&!s.makeup&&Object.keys(s.scores||{}).length)buttons+=action(t('保留成绩并补图','Keep scores and queue make-ups'),'makeup')
   }else if(!s.needs_sync)buttons+=action(s.makeup?t('延长等待','Extend wait'):t('处理完成，继续比赛','Resolved · Continue'),'release','primary small')
   return buttons
  }
  if(state.demo)buttons+=action(t('下一步 →','Step →'),'step','small primary')
- if(['lobby','ready','paused'].includes(s.phase))buttons+=action(s.phase==='paused'?t('结束暂停','Resume'):t('技术暂停','Pause'),s.phase==='paused'?'release':'tech')
- if(state.missing.length&&!s.makeup)buttons+=action(t('补邀缺席者','Invite missing'),'reinvite')
+ if(['lobby','ready','paused'].includes(s.phase))buttons+=action(s.phase==='paused'?t('结束暂停','End timeout'):t('技术暂停','Technical pause'),s.phase==='paused'?'release':'tech')
+ if(state.missing.length&&!s.makeup)buttons+=action(t('补邀缺席者','Reinvite absent players'),'reinvite')
  return buttons
 }
 function alertQualifier(){

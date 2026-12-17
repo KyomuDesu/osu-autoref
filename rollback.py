@@ -68,7 +68,7 @@ def undo(desk,token):
     s.clear()
     s.update(previous)
     r.pending_calls.clear()
-    r.pending.clear()
+    r.cancel_rolls()
     r.snapshot=r.deferred=None
     r.last_notice=None
     desk.timer=None

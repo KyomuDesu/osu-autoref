@@ -59,6 +59,7 @@ def verify(client,secret,config,progress):
             progress(f"{k}    {i}    未找到或模式不匹配")
         else:
             lengths[k]=m.get("hit_length") or 0
+            if m.get("total_length"):config.setdefault("total_length",{})[k]=m["total_length"]
             progress(f"{k:6}  {i}    {m.get('difficulty_rating')}★    {m.get('beatmapset',{}).get('title','')} [{m['version']}]")
     if errors:
         raise ValueError("请检查 "+", ".join(errors))

@@ -8,12 +8,14 @@ def due(r):
     if s.get("break_issue") or s.get("break_pending"):return True
     if not s.get("extra_time"):return False
     s.pop("break_finished",None)
-    team,sec=s["extra_time"][0]
+    entry=s["extra_time"][0]
+    team,sec=entry[:2]
     if getattr(r,"live",False):
         s["break_pending"]=[team,sec,r.clock()]
         s.pop("break_sent",None)
     else:
         s["extra_active"]=team
+        s["break_owner"]=entry[2] if len(entry)>2 else None
         s["extra_time"].pop(0)
     r.arm(sec)
     r.send(f"!mp timer {sec}")
@@ -31,8 +33,22 @@ def fail(r):
     s["break_issue"]="暂停计时未确认，请核对房间 / Timeout timer unconfirmed"
     r.arm(0)
 
+def finish_stop(r):
+    r.stop_requested=None
+    s=r.s
+    if s.get("manual") or s.get("call") or s.get("closed"):return
+    if r.q and s["phase"]=="paused" and str(s.get("break_owner"))==s.get("paused_by"):
+        r.arm(0)
+        r.resume()
+    elif not r.q and s.get("extra_active") and s["phase"] in ("ready","draft") and not s.get("break_issue"):
+        r.expire()
+
 def observe_break(r,msg):
     s=r.s
+    if r.stop_requested is not None and (msg.rstrip(".!") in ("Aborted the countdown","Countdown aborted","Aborted the timer") or
+            (msg.rstrip(".!")=="Countdown finished" and r.remaining()<=2)):
+        finish_stop(r)
+        return True
     if r.q:return
     pending=s.get("break_pending")
     active=s.get("extra_active")
@@ -44,8 +60,10 @@ def observe_break(r,msg):
     elif msg.startswith(("Countdown ends in","Countdown started")):
         secs=duration(msg)
         if not secs:return
-        if pending and s.get("break_sent") and abs(secs-pending[1])<=2 and queued and queued[0]==pending[:2]:
-            team,sec=queued.pop(0)
+        if pending and s.get("break_sent") and abs(secs-pending[1])<=2 and queued and queued[0][:2]==pending[:2]:
+            entry=queued.pop(0)
+            team,sec=entry[:2]
+            s["break_owner"]=entry[2] if len(entry)>2 else None
             s.update(extra_active=team,break_end=now+secs)
             for k in ("break_sent","break_pending","break_issue"):s.pop(k,None)
             announce(r,team,sec)
@@ -60,6 +78,7 @@ def observe_break(r,msg):
         if active and s.get("break_end",now)>now+2:return
         if not active and not s.get("deadline") and not (s.get("manual") or s.get("call")):return
         if s.get("break_issue"):return
+        s.pop("break_owner",None)
         s.pop("extra_active",None)
         s.pop("break_end",None)
         s["break_finished"]=True
@@ -70,8 +89,8 @@ def observe_break(r,msg):
         elif active:
             r.arm(0)
             r.poll_at=now
-            if s["phase"]=="draft":r.expire()
-            elif s["phase"]=="ready":r.inspect("start")
+            # A Bancho receipt and local expiry must run the same final ready check.
+            if s["phase"] in ("draft","ready"):r.expire()
     elif active and msg.rstrip(".!") in ("Aborted the countdown","Countdown aborted","Aborted the timer"):
         s["break_issue"]="暂停已中断 / Timeout interrupted"
 
@@ -88,6 +107,7 @@ def restore(r):
         s.pop("break_finished",None)
         due(r)
     elif s.get("extra_active") and s.get("break_end",0)<=r.clock():
+        s.pop("break_owner",None)
         s.pop("extra_active",None)
         if not due(r):r.arm(.1)
     elif not s.get("deadline"):due(r)

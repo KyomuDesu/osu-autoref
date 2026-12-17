@@ -1,4 +1,5 @@
 import json
+import time
 import re
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
@@ -88,6 +89,9 @@ class Ref:
         self.display=self.s.setdefault("display_names",{})
         self.teams=resolve(self.c["teams"],self.bound)
         self.pending = set()
+        # Bancho echoes a value, but not the requested upper bound.
+        self.roll_wait = {}
+        self.clock = time.monotonic
         self.snapshot = None
 
     def setup(self):
@@ -124,8 +128,20 @@ class Ref:
             return
         s = self.s
         msg = msg.lower()
-        if s["phase"] == "roll" and msg == "!roll" and t not in s["rolls"]:
-            self.pending.add(t)
+        if s["phase"] == "roll" and re.match(r"!roll\b",msg) and t not in s["rolls"]:
+            now=self.clock()
+            valid=bool(re.fullmatch(r"!roll(?:\s+100)?",msg.strip()))
+            count,until,was_valid=self.roll_wait.get(t,(0,0,False))
+            if now>=until:count=0
+            # A single result cannot identify which of two different ranges produced it.
+            valid=valid and (not count or was_valid)
+            self.roll_wait[t]=(count+1,now+10,valid)
+            if valid:
+                self.pending.add(t)
+            else:
+                self.pending.discard(t)
+                if hasattr(self,"hint") and (not count or was_valid):
+                    self.hint(self.label(t)+" | Please use !roll or !roll 100.")
         elif s["phase"] == "choice":
             m = re.fullmatch("(pick|ban) (first|second)", msg)
             if m and s["deciders"][m[1]] == t and m[1] not in s["first"]:
@@ -150,23 +166,38 @@ class Ref:
             else:
                 self.advance()
 
+    def cancel_rolls(self):
+        self.pending.clear()
+        # Drain late echoes without accepting them after a pause or undo.
+        for team,(count,until,_) in self.roll_wait.items():
+            self.roll_wait[team]=(count,until,False)
+
     def rolled(self, name, number):
-        t = self.captain(name)
-        s = self.s
-        if s["phase"] != "roll" or t not in self.pending or not 1 <= number <= 100:
-            return
-        self.pending.remove(t)
+        t=self.captain(name)
+        if not t or self.s["phase"]!="roll":return
+        count,until,valid=self.roll_wait.pop(t,(0,0,True))
+        if count>1:
+            self.roll_wait[t]=(count-1,until,False)
+        accepted=t in self.pending and valid and (not count or self.clock()<until)
+        self.pending.discard(t)
+        if not accepted or not 1<=number<=100:return
+        self.commit_roll(t,number)
+
+    def commit_roll(self,t,number):
+        s=self.s
+        if s["phase"]!="roll" or t in s["rolls"]:return
         rolls = s["rolls"]
         rolls[t] = number
         if len(rolls) < 2:
             return
         if rolls["red"] == rolls["blue"]:
             rolls.clear()
+            self.cancel_rolls()
             self.send("Tie. Both captains !roll again.")
             return
         high = max(rolls, key=rolls.get)
         policy=self.c.get("roll_policy","split")
-        if policy=="paired":
+        if policy=="paired" and any(k.startswith("ban") for k in self.c["draft"].split()):
             s.update(phase="choice",paired_order=high,deciders={})
             self.send(self.label(high)+" | Pick first + Ban second / Ban first + Pick second · pick first / ban first")
             return
@@ -258,12 +289,13 @@ class Ref:
             if tag:
                 name, meta = name[:tag.start()], re.sub(r"Hard Rock","HardRock",tag[1],flags=re.I)
             team = re.search(r"Team (Red|Blue)", meta)
-            a["rows"][norm(name)] = dict(slot=int(msg.split()[1]), uid=int(m[2]), display=name.strip(), ready=m[1]=="Ready", missing=m[1]=="No Map",
+            a["rows"][norm(name)] = dict(status=m[1],slot=int(msg.split()[1]), uid=int(m[2]), display=name.strip(), ready=m[1]=="Ready", missing=m[1]=="No Map",
                                          team=team[1].lower() if team else None,
                                          ez=bool(re.search(r"\b(Easy|EZ|EZHD|HDEZ)\b", meta, re.I)), metadata=meta)
         if len(a["rows"]) == a.get("count"):
             self.snapshot = None
-            self.verify(a)
+            if a["purpose"]=="finish_watch":self.finish_watch.receive(self,a)
+            else:self.verify(a)
 
     def differences(self,a,key=None):
         key=key or self.s["key"]
@@ -384,6 +416,8 @@ class Ref:
             return
         totals,details=self.score_details()
         if not self.q:
+            if hasattr(self,"announce_scores") and not s.get("manual") and not s.get("call"):
+                self.announce_scores(totals,details)
             if totals["red"] == totals["blue"]:
                 if hasattr(self,"replay"):
                     self.replay("Tie")

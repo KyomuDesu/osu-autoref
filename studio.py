@@ -53,6 +53,9 @@ def configure(p,j,auth=None,preview=False,progress=None):
     n=g["size"] if q else p["size"]
     o={**DEFAULT,**g["opt"]}
     o["roll_seconds"]=45
+    solo=not q and n==1
+    if solo:
+        o.update(team_pick=False,team_ban=False,team_timeout=False,lock_replay=False,ezhd_two=False)
     o.update(notify_dc=True,personal=False,global_pick=False,grace=0,tb_pause=False,allow_skip=False,fm_quota=not q)
     o["fm_min"]=min(n,max(2,min(o.get("fm_min",2),n)))
     if q:
@@ -72,6 +75,7 @@ def configure(p,j,auth=None,preview=False,progress=None):
         labels={}
     else:
         teams={t:parse_list(g[t]) for t in ("red","blue")}
+        if solo:check(all(len(v)==1 for v in teams.values()),"1v1 每方只能填写一位选手 / Enter one player per side for 1v1")
         check(n<=p["ts"] and all(n<=len(v)<=p["ts"] for v in teams.values()),"检查上场人数和名单容量 / Check roster size")
         labels={t:str(v[0]) if n==1 else g[t+"Name"].strip() for t,v in teams.items()}
         check(all(labels.values()),"请填双方队名 / Both team names required")
@@ -83,7 +87,7 @@ def configure(p,j,auth=None,preview=False,progress=None):
             check(sep and a.strip() not in pairs,"Player = 1.1")
             pairs[a.strip()]=b.strip()
     check(p["score"] in (0,3),"Only Score / ScoreV2")
-    c=dict(room=room,teams=teams,labels=labels,ts=p["ts"],size=n,invite="all" if q else p["invite"],
+    c=dict(room=room,teams=teams,labels=labels,ts=1 if solo else p["ts"],size=n,invite="all" if q or solo else p["invite"],
            lang=p["lang"],mode=0,score=p["score"],team_mode=0 if q or (n==1 and p["h2h"]) else 2,
            rules=[],no_fail=p["nf"],options=o,
            ez=g["ez"] or p["ez"],map_ez=g["factors"],multipliers=pairs,stage=g.get("abbr","").strip() or g["name"],
@@ -466,6 +470,8 @@ class Desk(QualDesk,Simulation):
             r.cancel=self.cancel_auto
             self.sound=True
         self.badges=Badges(nick if op!="demo" else "Referee")
+        r.is_referee=self.badges.is_referee
+        if not r.q:r.match_auth=self.oauth
         self.online=r.preview=op=="demo"
         r.live=not r.preview
         if r.preview: r.setup()
@@ -482,7 +488,7 @@ class Desk(QualDesk,Simulation):
         roster=r.roster_view()
         names={v["uid"]:v["name"] for v in roster}
         from reconcile import revision
-        return dict(abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
+        return dict(finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
                     left=round(r.remaining()),legal=r.legal() if s["phase"]=="draft" or (s.get("manual") and s["phase"]=="paused" and s.get("before")=="draft") else [],q=r.q,bo=r.c["bo"],key=self.key)
 
     def detach_finished(self):
@@ -707,7 +713,8 @@ class Desk(QualDesk,Simulation):
             active=s.pop("extra_active",None)
             if d["decision"]=="served":
                 if not active and s.get("extra_time"):s["extra_time"].pop(0)
-            elif active:s.setdefault("extra_time",[]).insert(0,[active,r.opt["pause_seconds"]])
+            elif active:s.setdefault("extra_time",[]).insert(0,[active,r.opt["pause_seconds"],s.get("break_owner")])
+            s.pop("break_owner",None)
             s.pop("break_issue",None)
             s.pop("break_pending",None)
             s["break_finished"]=True
@@ -744,6 +751,10 @@ class Desk(QualDesk,Simulation):
             m=d["m"].strip()
             check(not s.get("readonly") and m and len(d["m"].encode())<=380 and not re.search(r"[\x00-\x1f\x7f]",d["m"]),
                   "消息无效或过长 / Invalid or oversized message")
+            if m.lower()=="!unpause":
+                r.unpause(self.badges.nick)
+                self._save()
+                return self._state()
             if not m.startswith(("!","/")):
                 m=d["m"]
                 if self.link:self.link.chat.put((None,m,"manual"))
@@ -762,14 +773,19 @@ class Desk(QualDesk,Simulation):
             if d.get("publish"):
                 for i,(team,action,code) in enumerate(summary["log"]):
                     entry=[team,action,code]
-                    if i<len(s["log"]) and list(s["log"][i])==entry:continue
                     if action=="protect" and r.c.get("protect_first")=="private":
-                        count=sum(a=="protect" for _,a,_ in summary["log"][:i+1])
-                        if count%2 and (i+1>=len(summary["log"]) or summary["log"][i+1][1]!="protect"):continue
+                        pair=r.protect_pair(summary["log"][:i+1])
+                        if pair and s["log"][i-1:i+1]!=summary["log"][i-1:i+1]:posts.append(pair)
+                        continue
+                    if i<len(s["log"]) and list(s["log"][i])==entry:continue
                     posts.append(f"{action.title()} | {r.label(team)}: {code or 'Skip'}")
                 for i,row in enumerate(summary["results"]):
                     old=s["results"][i] if i<len(s["results"]) else {}
-                    if row.get("winner") and (old.get("key"),old.get("winner"))!=(row["key"],row["winner"]):
+                    totals=old.get("totals",{})
+                    previous=old.get("winner")
+                    if not previous and totals.get("red")!=totals.get("blue"):
+                        previous=max(("red","blue"),key=totals.get)
+                    if row.get("winner") and (old.get("key"),previous)!=(row["key"],row["winner"]):
                         posts.append(row["key"]+" | "+r.label(row["winner"])+" wins")
                 if posts or summary["wins"]!=s["wins"]:
                     w=summary["wins"]
@@ -797,9 +813,8 @@ class Desk(QualDesk,Simulation):
             s["protected"].append(d["code"])
             s["log"].append([s["turn"],"protect",d["code"]])
             s["step"]+=1
-            pair=s["log"][-2:]
-            if sum(act=="protect" for _,act,_ in s["log"])%2==0:
-                r.send("Protect | "+" | ".join(r.label(team)+": "+code for team,act,code in pair if act=="protect"))
+            pair=r.protect_pair(s["log"])
+            if pair:r.send(pair)
             r.advance()
             self._save()
             return self._state()
@@ -969,7 +984,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.2",html=page(),js_api=Bridge(),width=1230,height=830,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.2.1",html=page(),js_api=Bridge(),width=1230,height=830,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

@@ -109,8 +109,8 @@ class Qualifiers(Groups,Engine):
         zh=en=""
         if n:
             times="一次" if n==1 else f" {n} 次"
-            zh=f"每人每场可使用{times} !timeout 暂停 {seconds} 秒。"
-            en=f"Each player can use !timeout {n} time{'s' if n!=1 else ''} per match for {seconds} seconds each. "
+            zh=f"每人每场可使用{times} !timeout 暂停 {seconds} 秒。申请人或裁判可用 !unpause 提前结束暂停。"
+            en=f"Each player can use !timeout {n} time{'s' if n!=1 else ''} per match for {seconds} seconds each. The requester or a referee can end it early with !unpause. "
         self.say(zh+"AutoRef 目前处于 Beta 测试阶段，如遇问题或需要联系裁判，请输入 !ref 呼叫人工裁判。",
                  en+"AutoRef is in beta. If you encounter a problem or need a referee, please type !ref.","tip")
         s["tip_at"]=count
@@ -162,6 +162,7 @@ class Qualifiers(Groups,Engine):
         if s.get("call") or s.get("manual"):return
         self.invalidate()
         self.cancel()
+        self.stop_requested=None
         s.update(call=who,call_time=self.clock(),held=self.remaining())
         self.arm(0)
         self.record(["ref request",who,s["phase"]])
@@ -388,6 +389,7 @@ class Qualifiers(Groups,Engine):
                 self.cancel_short()
                 return
         if a["purpose"]=="start" and s["phase"]=="ready":
+            if self.warn_missing_nf(a):return
             if not self.correct(a):
                 s["block"]="谱面、Mod 或计分方式不符 / Map, mods or score mismatch"
                 self.call_ref(s["block"])
@@ -478,6 +480,7 @@ class Qualifiers(Groups,Engine):
         if msg.startswith("Countdown ends in") and p=="paused" and s.get("timer_sent"):s["timer_pending"]=False
         if msg=="The match has started!" and p=="starting":
             self.arm(0)
+            s.pop("last_played_index",None)
             s.update(phase="playing",started=self.clock())
             return
         if msg=="Aborted the match" and p in ("starting","playing","settle"):
@@ -505,6 +508,7 @@ class Qualifiers(Groups,Engine):
             self.review("开赛已取消 / Start cancelled")
             return
         if msg=="The match has finished!" and p=="playing":
+            self.finish_watch.clear(self)
             s["phase"]="settle"
             if not s.get("call"):self.arm(max(2,self.opt["settle_seconds"] if self.missing_players() else 2))
             return
@@ -520,12 +524,16 @@ class Qualifiers(Groups,Engine):
         s=self.s
         uid=self.names.get(name)
         if uid is None or not s["results"]:return False
-        i=len(s["results"])-1
+        # A replay may target an earlier run. Never infer the played map from
+        # the tail of the regular pool, or credit someone who was not playing.
+        i=s.get("last_played_index")
+        if not isinstance(i,int) or not 0<=i<len(s["results"]):return False
+        if s.get("last_lineup",{}).get(name,{}).get("uid")!=uid:return False
         result=s["results"][i]
         old=next((v for v in result["players"] if v["uid"]==uid),None)
         if old:return old["raw"]==raw
         job=next((j for j in s["queue"] if j["uid"]==uid and j["index"]==i),None)
-        if not job or uid not in result.get("pending",[]):return False
+        if not job or uid not in result.get("pending",[]) or s.get("call"):return False
         if s.get("makeup") and s["makeup"]["index"]==i and s["phase"]!="ready":return False
         if result["key"].startswith("FM"):
             self.call_ref("FM 补报缺少 Mod 记录，请核实 MP / Check late FM score")
@@ -540,10 +548,13 @@ class Qualifiers(Groups,Engine):
         result["pending"].remove(uid)
         s["queue"].remove(job)
         self.record(["late result",i,uid])
-        if s["makeup"] and not self.group():
-            self.cancel()
-            s["makeup"]=None
-            self.advance()
+        if s["makeup"] and s["makeup"]["index"]==i:
+            if self.group():
+                s["makeup"]=self.group()[0].copy()
+            else:
+                self.cancel()
+                s.update(makeup=None,makeup_stage=None)
+                self.advance()
         return True
 
     def finish(self):
@@ -570,6 +581,7 @@ class Qualifiers(Groups,Engine):
             return
         totals,details=self.score_details()
         s["last_lineup"]=s["lineup"].copy()
+        s["last_played_index"]=s["makeup"]["index"] if s["makeup"] else len(s["results"])
         if s["makeup"]:
             self.commit_group(details)
             return

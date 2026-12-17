@@ -1,4 +1,4 @@
-"""Room-scoped chat badges. Never used to grant privileges."""
+"""Room-scoped chat badges. Keep unstructured badge guesses separate from confirmed refs."""
 import re,time
 from urllib.parse import urlsplit
 from players import norm
@@ -25,8 +25,12 @@ class Badges:
         self.host=norm(nick)
         self.clock=clock
         self.refs={self.host}
+        self.confirmed={self.host}
         self.until=0
         self.requested=float("-inf")
+
+    def is_referee(self,nick):
+        return norm(nick) in self.confirmed
 
     def signal(self,sender,line):
         if sender=="→" and line.strip().lower()=="!mp listrefs":
@@ -37,6 +41,7 @@ class Badges:
         m=re.fullmatch(r"(?:The )?(?:match )?referees?(?: for (?:this|the) match)?(?: are)?\s*:\s*(.*)",msg,re.I)
         if m:
             self.refs={self.host,*names(m[1])}
+            self.confirmed=self.refs.copy()
             self.until=0 if m[1] else self.clock()+3
             return
         m=re.fullmatch(r"(Added|Removed) (.+?) (?:to|from|as) (?:(?:the|this|a) )?(?:match )?referees?(?: list)?[.!]?",msg,re.I)
@@ -48,6 +53,9 @@ class Badges:
             if m[1].lower()=="added":self.refs.update(names(m[2]))
             else:self.refs.difference_update(names(m[2]))
             self.refs.add(self.host)
+            if m[1].lower()=="added":self.confirmed.update(names(m[2]))
+            else:self.confirmed.difference_update(names(m[2]))
+            self.confirmed.add(self.host)
             return
         if self.clock()<self.until and re.fullmatch(r"[\w\[\] -]{1,16}(?:,\s*[\w\[\] -]{1,16})*",msg) and not re.search(r"ready|countdown|aborted|started",msg,re.I):
             self.refs.update(names(msg))

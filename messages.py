@@ -71,8 +71,8 @@ def public_text(m,r):
     elif " · Skip " in m:m=m.rsplit(" · Skip ",1)[0]+" | "+m.rsplit(" · Skip ",1)[1].title()+" skipped."
     elif m=="Referee called. Automation on hold. Finish any active play.":
         m="已请求裁判协助。如本局已开始，请继续比赛。" if r.c["lang"]=="zh" else "A referee has been notified. If the map has started, please finish it."
-    elif m=="Need a break? Type !timeout. Use !ref for referee help.":m="输入 !timeout 申请暂停，输入 !ref 呼叫裁判。" if r.c.get("lang")=="zh" else "Use !timeout for a break or !ref to call a referee."
-    elif m=="Captains, use !roll once each (default 100).":m="Captains, please use !roll."
+    elif m=="Need a break? Type !timeout. Use !ref for referee help.":m="输入 !timeout 申请暂停，申请人或裁判可用 !unpause 提前结束。输入 !ref 呼叫裁判。" if r.c.get("lang")=="zh" else "Use !timeout for a break. The requester or a referee can end it with !unpause. Use !ref for help."
+    elif m=="Captains, use !roll once each (default 100).":m="Please use !roll." if r.c.get("size")==1 else "Captains, please use !roll."
     elif m=="Tie. Both captains !roll again.":m="It's a tie. Please use !roll again."
     elif m=="Waiting for the correct lineup to ready up.":return ""
     elif m.startswith("Check lineup and colour: "):m=r.label(m.split(": ")[1])+" | Please check your lineup and team colours."
@@ -110,7 +110,7 @@ def bp_intro(r):
         other=high if policy=="both" else low
         rule=f"{high}先 Pick" if zh else f"{high} picks first"
         if ban:rule+=f"，{other}先 Ban" if zh else f", and {other.lower()} bans first"
-    elif policy=="paired":
+    elif policy=="paired" and ban:
         rule="高点选择先 Pick 后 Ban，或先 Ban 后 Pick" if zh else "Roll winner chooses first Pick or first Ban. The other team goes first in the remaining action."
     elif policy=="ref":
         rule="Roll 后由裁判录入先手" if zh else "The referee will confirm the order after both rolls."

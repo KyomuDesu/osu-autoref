@@ -1,3 +1,4 @@
+import score_guard
 import re
 import secrets
 import breaks
@@ -56,7 +57,12 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.pending_calls={}
         self.alert=lambda who:None
         self.next_hint=0
+        self.stop_requested=None
+        self.last_stop={}
+        self.is_referee=lambda nick:False
         self.abort_requests=set()
+        from finish_watch import FinishWatch
+        self.finish_watch=FinishWatch()
         self.local_alerts=[]
         self.init_schedule()
         self.init_makeups()
@@ -78,8 +84,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         super().begin()
         if self.s["phase"]=="roll": self.arm(self.opt["roll_seconds"])
 
-    def rolled(self,name,number):
-        super().rolled(name,number)
+    def commit_roll(self,t,number):
+        if self.s["phase"]!="roll" or t in self.s["rolls"]:return
+        super().commit_roll(t,number)
         if self.s["phase"]=="choice": self.arm(0)
         elif self.s["phase"]=="roll" and not self.s["rolls"]: self.arm(self.opt["roll_seconds"])
 
@@ -94,14 +101,17 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             score=1+secrets.randbelow(100)
             self.record(["auto_roll",t,score])
             self.send("Auto Roll"+f" · {self.label(t)} · {score}")
-            self.pending.add(t)
-            self.rolled(nick,score)
+            self.pending.discard(t)
+            self.commit_roll(t,score)
+            if s["phase"]!="roll" or not s["rolls"]:break
 
 
     def call_ref(self,who):
         s=self.s
         if s.get("call") or s["phase"]=="done":
             return
+        if s["phase"]=="roll":self.cancel_rolls()
+        self.stop_requested=None
         s["call"]=who
         self.record(["ref request",who,s["phase"]])
         if s["phase"]=="starting":
@@ -132,12 +142,14 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         s=self.s
         if bool(s.get("manual"))==on:
             return
+        self.stop_requested=None
+        if on:self.finish_watch.clear(self)
         s["manual"]=on
         self.record(["manual",on,s["phase"]])
         self.snapshot=self.deferred=None
         self.cancel_short()
         self.pending_calls.clear()
-        self.pending.clear()
+        self.cancel_rolls()
         if on:
             s["manual_at"]=self.clock()
             # Leave the server timer alone, including a queued match start.
@@ -349,14 +361,22 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         else:
             super().advance()
 
+    def protect_pair(self,log):
+        if self.c.get("protect_first")!="private" or not log or log[-1][1]!="protect":return
+        if sum(a=="protect" for _,a,_ in log)%2:return
+        pair=log[-2:]
+        if len(pair)==2 and all(a=="protect" for _,a,_ in pair):
+            return "Protect | "+" | ".join(self.label(t)+": "+(k or "Skip") for t,_,k in pair)
+
     def skip(self):
         s=self.s
         s["log"].append([s["turn"],s["action"],""])
         s["step"]+=1
-        self.send(self.label(s["turn"])+" · Skip "+s["action"])
+        self.send(self.protect_pair(s["log"]) or self.label(s["turn"])+" · Skip "+s["action"])
         self.advance()
 
     def select(self,k):
+        for key in ("score_times","score_left","score_grace"):self.s.pop(key,None)
         self.s.pop("check_error",None)
         self.check_backoff=0
         self.last_check=None
@@ -410,6 +430,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s["phase"]!="paused" or s.get("call"):
             return
         s.pop("timer_sent",None)
+        s.pop("break_owner",None)
+        s.pop("timer_pending",None)
+        self.stop_requested=None
         s.update(phase=s["before"],tb_votes=[])
         if s["deadline"]: self.send("!mp aborttimer")
         self.arm(s["left"])
@@ -454,7 +477,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         now=self.clock()
         if self.s.get("manual") or self.s.get("call") or now<self.next_hint:return
         self.next_hint=now+3
-        self.send(text)
+        if self.q and "!unpause" in text and hasattr(self,"tell"):self.tell(None,text)
+        else:self.send(text)
 
     def listen(self,nick,msg,refs):
         s=self.s
@@ -474,10 +498,28 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             return
         zh=self.c.get("lang")=="zh"
         if re.search(r"(?<![!a-z0-9_])timeout(?![a-z0-9_])",text):
-            self.hint("输入 !timeout 申请暂停。" if zh else "Type !timeout to request a timeout.")
+            self.hint("输入 !timeout 申请暂停，申请人或裁判可用 !unpause 提前结束。" if zh else "Use !timeout for a break. The requester or a referee can end it with !unpause.")
         elif any(re.search(r"(?<![a-z0-9_-])"+re.escape(n).replace("_","[ _]")+r"(?![a-z0-9_-])",text)
                  for n in refs if n):
             self.hint("输入 !ref 呼叫裁判。" if zh else "Type !ref to call a referee.")
+
+    def unpause(self,nick):
+        s=self.s
+        name=norm(nick)
+        now=self.clock()
+        if any(s.get(k) for k in ("manual","call","closed","readonly","break_issue","break_pending")):return False
+        if self.stop_requested is not None or now-self.last_stop.get(name,float("-inf"))<3 or not self.remaining():return False
+        owner=s.get("break_owner")
+        if self.q:
+            if s["phase"]!="paused" or owner is None or str(owner)!=s.get("paused_by"):return False
+            if getattr(self,"live",False) and s.get("timer_pending"):return False
+        elif s["phase"] not in ("ready","draft") or not s.get("extra_active"):return False
+        if not self.is_referee(nick) and (owner is None or self.names.get(name)!=owner):return False
+        self.last_stop[name]=self.stop_requested=now
+        self.record(["unpause",nick,owner])
+        self.send("!mp aborttimer")
+        if not getattr(self,"live",False):breaks.finish_stop(self)
+        return True
 
     def player(self,nick,msg):
         s=self.s
@@ -500,6 +542,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             else:self.passive_next()
             return
         msg=msg.strip().lower()
+        if msg=="!unpause":
+            self.unpause(nick)
+            return
         if msg in ("!ref","!timeout") and norm(nick) not in self.names:
             prior=self.pending_calls.get(norm(nick))
             if prior and prior[0]==msg and self.clock()-prior[1]<3:return
@@ -545,11 +590,12 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             counts[t]=counts.get(t,0)+1
             counts[token]=counts.get(token,0)+1
             if self.q:
+                s["break_owner"]=self.names[norm(nick)]
                 self.pause(t,self.opt["pause_seconds"])
             else:
                 queue=s.setdefault("extra_time",[])
                 immediate=not (self.remaining() or queue or s.get("extra_active") or s.get("break_pending"))
-                queue.append([t,self.opt["pause_seconds"]])
+                queue.append([t,self.opt["pause_seconds"],self.names[norm(nick)]])
                 if immediate:
                     breaks.due(self)
                     return
@@ -636,6 +682,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.arm(0)
         if p in ("draft","ready") and not self.q:
             s.pop("extra_active",None)
+            s.pop("break_owner",None)
             s.pop("break_end",None)
             if breaks.due(self):return
         if p=="roll": self.auto_roll()
@@ -691,6 +738,13 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s.get("manual"):
             return False
         now=self.clock()
+        self.finish_watch.tick(self)
+        if self.stop_requested is not None:
+            if now-self.stop_requested>=12:
+                self.stop_requested=None
+                if self.q:self.call_ref("暂停结束未确认 / Unpause unconfirmed")
+                else:breaks.fail(self)
+            return False
         if not self.q and s.get("break_pending"):
             if now-s["break_pending"][2]>15 and not self.waiting:breaks.fail(self)
             return False
@@ -770,6 +824,26 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.arm(0)
         return True
 
+    def warn_missing_nf(self,a):
+        s=self.s
+        if not (s.get("key","").startswith("FM") and self.c["no_fail"] and
+                a.get("mods")=={"Freemod"} and a.get("id")==self.pool[s["key"]]):return False
+        missing=[v.get("display",name) for name,v in a["rows"].items()
+                 if not re.search(r"\b(?:nofail|nf)\b",v.get("metadata",""),re.I)]
+        if not missing:
+            self.nf_notice=None
+            return False
+        who=", ".join(sorted(missing))
+        problem=f"{who} | Please enable NF."
+        s["block" if self.q else "check_error"]=problem
+        notice=(s.get("attempt"),s["key"],who)
+        if getattr(self,"nf_notice",None)!=notice:
+            self.nf_notice=notice
+            if self.q and hasattr(self,"tell"):
+                for name in missing:self.tell(name.replace(" ","_"),"FM | Please enable NF.","notice")
+            else:self.send(problem)
+        return True
+
     def invalid_mod(self,v):
         tokens=set(re.findall("[a-z]+",v.get("metadata","").lower()))
         invalid=tokens-set("team blue red host nofail nf hidden hd hardrock hr easy ez ezhd hdez hdhr none".split())
@@ -777,7 +851,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if v.get("ez") and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):return "EZ"
 
     def verify(self,a):
-        if not self.q and a.get("stale") and not self.s.get("manual"):
+        if not self.q and a.get("stale"):
             self.poll_at=self.clock()+1.5
             self.last_check=None
             return
@@ -909,6 +983,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s.get("replay_ids") and len(ids)==len(s["replay_ids"]) and sorted(ids)!=s["replay_ids"]:
             self.call_ref("重赛阵容变化，请核对 / Replay roster changed")
             return
+        if self.warn_missing_nf(a):return
         if s["key"][:2] in ("TB","FM"):
             for name,v in rows.items():
                 reason=self.invalid_mod(v)
@@ -951,9 +1026,17 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def system(self,msg):
         s=self.s
         p=s["phase"]
-        breaks.observe_break(self,msg)
-        if re.search(r"joined in slot|left the game|changed to|moved to slot|Changed (?:match )?mods|Changed beatmap|Beatmap changed|Changed match settings",msg,re.I):
+        if msg.rstrip("!.") in ("The match has finished","Aborted the match"):self.finish_watch.clear(self)
+        score_guard.observe(self,msg)
+        if breaks.observe_break(self,msg):return
+        changed=re.search(r"joined in slot|left the game|changed to|moved to slot|Changed (?:match )?mods|Changed beatmap|Beatmap changed|Changed match settings| is (?:not )?ready[.!]?$",msg,re.I)
+        if changed:
             self.last_check=None
+            if not self.q and self.snapshot and self.snapshot.get("open"):
+                self.snapshot["stale"]=True
+        if not self.q and msg.startswith("Room name:") and self.snapshot and self.snapshot.get("open"):
+            # A new settings response must not reuse partial slots or mods.
+            self.snapshot=dict(purpose=self.snapshot["purpose"],rows={},mods=set())
         if s.get("manual"):
             self.settings(msg)
             if p=="aborting" and msg.rstrip(".!")=="Aborted the match" and s.get("abort_key"):
@@ -1100,6 +1183,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         super().system(msg)
 
     def finish(self):
+        if score_guard.hold(self):return
         if self.s.get("makeup"):
             self.finish_makeup()
             return
@@ -1122,6 +1206,17 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
 
     def label(self,t):
         return self.c.get("labels",{}).get(t,side(t))
+
+    def announce_scores(self,totals,details):
+        from decimal import Decimal
+        self.send(f"{self.s['key']} | {self.label('red')} {totals['red']:,} - {totals['blue']:,} {self.label('blue')}")
+        for side in ("red","blue"):
+            items=[]
+            for row in details:
+                factor=Decimal(row["factor"])
+                if row["team"]!=side or factor==1:continue
+                items.append(f"{row['name']} {row['raw']:,} × {factor.normalize():f} = {row['value']:,}")
+            if items:self.send(self.label(side)+" | "+" · ".join(items))
 
     def board(self):
         r,b=self.label("red"),self.label("blue")

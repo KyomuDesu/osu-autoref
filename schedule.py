@@ -158,7 +158,7 @@ class Scheduled:
             lost[t]-=1
             s["log"].append([t,kind,""])
             s["step"]+=1
-            self.send(self.label(t)+(f" 因迟到跳过本次 {kind.title()}。" if self.c.get("lang")=="zh" else f" skips this {kind} due to late arrival."))
+            self.send(self.protect_pair(s["log"]) or self.label(t)+(f" 因迟到跳过本次 {kind.title()}。" if self.c.get("lang")=="zh" else f" skips this {kind} due to late arrival."))
             self.advance()
             return True
         return False
