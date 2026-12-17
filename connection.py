@@ -21,6 +21,11 @@ class Notice:
     target: str | None
     text: str
     valid: Callable[[], bool]
+    manual: bool = False
+
+    def outbound(self,hold):
+        if (hold and not self.manual) or not self.valid():return None
+        return (self.target,self.text,"manual") if self.manual else (self.target,self.text)
 
 
 class Link:
@@ -112,8 +117,8 @@ class Link:
                             if target_queue in (self.out,self.urgent) and (self.hold or not self.valid(msg)):
                                 continue
                             if isinstance(msg,Notice):
-                                if self.hold or not msg.valid():continue
-                                msg=(msg.target,msg.text)
+                                msg=msg.outbound(self.hold)
+                                if msg is None:continue
                             if self.stop.is_set():continue
                             target=self.channel
                             origin="→"

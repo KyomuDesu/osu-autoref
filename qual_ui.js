@@ -66,7 +66,7 @@ function qualifierActions(available,undo){
   if(scan?.state==='ready')buttons+=B(t('核对并采用','Review MP'),()=>modal(t('采用 MP 进度？','Use MP results?'),scan.detail.join('   /   ')+'  · '+scan.pending+t(' 项待补',' pending'),()=>act('apply_scan')),'small primary')
   return buttons
  }
- if(s.phase==='done')return B(t('结束并关房','Close room'),()=>modal(t('关闭房间？','Close room?'),s.channel,()=>act('close')),'small')
+ if(s.phase==='done')return ''
  if(s.conflict){
   const [name,l,r]=s.conflict
   return buttons+[l,r].map((n,i)=>B(t('采用 ','Use ')+name+' · '+n,()=>act('resolve_score',{second:i===1}),'small')).join('')

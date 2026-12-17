@@ -182,8 +182,8 @@ class Session:
                     if x.stop.is_set():continue
                     if name in ("out","urgent") and (x.hold or not x.valid(m)):continue
                     if isinstance(m,Notice):
-                        if x.hold or not m.valid():continue
-                        m=(m.target,m.text)
+                        m=m.outbound(x.hold)
+                        if m is None:continue
                     origin="→"
                     target=x.channel
                     if isinstance(m,tuple):
@@ -319,7 +319,7 @@ class Manager:
                     check(not any((a["ref"] or {}).get("profile")==d["id"] for a in items),"请先断开房间 / Disconnect first")
                 if op=="delete_profile":
                     check(not any((a["ref"] or {}).get("profile")==d["id"] for a in active),"该赛事正在执裁 / Active tournament")
-                if op in ("boot","login","logout","sync","delete_profile","preferences","api_credentials","ring","updates","verify","save","bind_repo","archive","forget"):
+                if op in ("boot","login","logout","sync","delete_profile","preferences","api_credentials","ring","updates","app_update","verify","save","bind_repo","archive","forget"):
                     if op=="archive":check(d["key"] not in self.desks,"比赛已打开 / Match active")
                     result=self.root.dispatch(op,d)
                     if op=="boot" and result["ok"]:

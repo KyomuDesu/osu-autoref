@@ -415,6 +415,9 @@ class Ref:
             self.review("Missing scores")
             return
         totals,details=self.score_details()
+        if s.get("tb_show"):
+            self.end_show(totals,details)
+            return
         if not self.q:
             if hasattr(self,"announce_scores") and not s.get("manual") and not s.get("call"):
                 self.announce_scores(totals,details)

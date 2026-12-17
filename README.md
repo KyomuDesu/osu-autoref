@@ -1,16 +1,25 @@
-# AutoRef · beta v1.2.1
+# AutoRef · beta v1.3
 
 ### DISCLAMER: THIS IS BASICALLY VIBE CODED AND UNEXPECTED BUGS MIGHT OCCUR.
 
-[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.2.1/AutoRef-Beta-v1.2.1.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.2.1)
+[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3/AutoRef-Beta-v1.3.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3)
 
-> beta v1.2.1 · Windows x64 · Pre-release。支持资格赛和正赛。建议赛前用实际规则演练一场，因为还在 beta 阶段，比赛期间目前还需要裁判值守。
+> beta v1.3 · Windows x64 · Pre-release。支持资格赛和正赛。建议赛前用实际规则演练一场，因为还在 beta 阶段，比赛期间目前还需要裁判值守。
 
 AutoRef 是 Windows 上的 osu! 赛事裁判工具。使用裁判自己的 IRC 账号，管理赛事档案、图池、场次、选手到场、资格赛补图和正赛 Ban / Pick 与计分。支持中文与英文。
 
+## v1.3 使用说明
+
+- 在赛事库拖动左侧三横杠调整顺序。编辑赛事后保留原位置。
+- 赛事规则 → 裁判规则 → 先手与权限 → 允许 TB Show，默认关闭。开启后，正赛正常结束时两队各有一名队员在 60 秒内输入 `!tb` 即可开始 Freemod 表演赛。表演赛不计入正式比分。
+- 正赛结束或资格赛补图完成并核对后，房间将在 60 秒后自动关闭。点弹窗的「确认」只收起提示。提前关房可点复制 MP 链接左边的 `!mp close`。倒计时期间点「人工接管」取消本次自动关房。
+- 人工接管期间，裁判可以在聊天框输入 `!unpause`。仅对已核实的选手暂停发送取消计时指令，不会结束系统准备计时，操作后仍由裁判控房。
+- 使用裁判录入 Protect 时，两队可以任意顺序填报。双方提交且先手确定后才公布结果。
+- 设置中可手动检查更新或关闭默认开启的自动更新。新版下载并校验后，在没有进行中房间的情况下正常退出程序以安装，更新前会备份本地数据。
+
 ## 首次使用与资格赛
 
-1. 将 AutoRef-Beta-v1.2.1.exe 放入可写目录。需要 Windows 10/11 x64 和 Edge WebView2。升级前先备份同目录的 RefData7，再把新版放在旧版旁边。不要让两个实例同时控房。
+1. 将 AutoRef-Beta-v1.3.exe 放入可写目录。需要 Windows 10/11 x64 和 Edge WebView2。升级前先备份同目录的 RefData7，再把新版放在旧版旁边。不要让两个实例同时控房。
 2. 用游戏名和 IRC 密码登录。可在设置中添加 osu! OAuth Client ID 和 Client Secret 以核对 MP 历史。记住的登录凭据保存在 Windows 凭据管理器。
 3. 创建赛事，加入 Qualifiers，按 Mod 每行粘贴一个谱面 ID。新建场次，检查时区、开赛时间、名单和自动加入设置。纯数字游戏名用 @123，数字 UID 用 #123。
 4. 选手缺席时，点「缺员开赛」分别设置等待、暂时跳过或本场不再等待。选手归队后重新核验。仅本图强开会跳过 Ready，请谨慎操作。准备超时默认等待裁判。
@@ -55,7 +64,7 @@ Windows x64 · Python 3.12，推荐使用独立虚拟环境。
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v1.2.1.exe --self-test
+.\dist\AutoRef-Beta-v1.3.exe --self-test
 ```
 
 ### v1.2.1 结算核对

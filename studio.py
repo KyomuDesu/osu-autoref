@@ -4,7 +4,8 @@ from copy import deepcopy
 from datetime import datetime
 from referee import validate,check
 from players import parse_list,invite,norm
-from connection import Link,room_channel,authenticate
+from connection import Link,room_channel,authenticate,Notice
+import breaks
 from schedule import parse_start,ZONES,default_zone
 from guide import build_rooms,title
 from engine import Engine,DEFAULT
@@ -150,6 +151,8 @@ class Desk(QualDesk,Simulation):
         DATA.mkdir(exist_ok=True)
         self.lock=threading.RLock()
         self.sync_lock=threading.Lock()
+        from app_update import Updater
+        self.updater=Updater(DATA)
         self.login=None
         self.link=self.ref=self.pending=None
         self.online=False
@@ -215,6 +218,7 @@ class Desk(QualDesk,Simulation):
     def _valid(self,m):
         s=self.ref.s
         if s.get("closed") or s.get("manual") or not self.guard_message(m): return False
+        if m=="!mp close":return s["phase"]=="done" and bool(s.get("closing")) and not s.get("call")
         if m=="!mp aborttimer": return True
         if m=="!mp abort": return s["phase"]=="aborting"
         if s.get("call") or s.get("manual"): return False
@@ -247,6 +251,8 @@ class Desk(QualDesk,Simulation):
         if n=="@refs":
             if hasattr(self,"badges"):self.badges.signal("BanchoBot",m)
             return
+        if s.get("manual") and (n=="@manual" or getattr(self,"badges",None) and self.badges.is_referee(n)):
+            if re.match(r"^!mp (?:timer|start|map)(?:\s|$)",m.strip(),re.I):r.manual_timer=None
         if n=="@manual":
             self.note("↗",m)
             n="→"
@@ -300,6 +306,7 @@ class Desk(QualDesk,Simulation):
                 s["break_sent"]=True
             if m.startswith("!mp timer ") and self._valid(m) and not s.get("manual"):
                 r.arm(int(m.split()[-1]))
+                if s.get("close_at"):s["close_at"]=s["deadline"]
                 if s["phase"]=="paused": s["timer_sent"]=True
             if m.strip().lower()=="!mp close": s["closing"]=r.clock()+12
             if m.strip().lower()=="!mp settings" and not r.snapshot:
@@ -488,7 +495,7 @@ class Desk(QualDesk,Simulation):
         roster=r.roster_view()
         names={v["uid"]:v["name"] for v in roster}
         from reconcile import revision
-        return dict(finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
+        return dict(protectForm=r.protect_form(),finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
                     left=round(r.remaining()),legal=r.legal() if s["phase"]=="draft" or (s.get("manual") and s["phase"]=="paused" and s.get("before")=="draft") else [],q=r.q,bo=r.c["bo"],key=self.key)
 
     def detach_finished(self):
@@ -543,6 +550,7 @@ class Desk(QualDesk,Simulation):
                 return dict(ok=False,error=str(e))
 
     def _do(self,op,d):
+        if op=="app_update":return self.updater.action(d.get("mode","status"))
         if op=="updates":
             import webbrowser
             return webbrowser.open("https://github.com/KyomuDesu/osu-autoref/releases")
@@ -579,7 +587,7 @@ class Desk(QualDesk,Simulation):
             path=DATA/"preferences.json"
             prefs=read(path) if path.exists() else {}
             if d:
-                prefs.update({k:d[k] for k in ("autoLogin","sound","volume","lang","hideApi","rememberApi","repo","autoSync") if k in d})
+                prefs.update({k:d[k] for k in ("autoUpdate","autoLogin","sound","volume","lang","hideApi","rememberApi","repo","autoSync") if k in d})
                 dump(path.name,prefs)
             return prefs
         if op=="ring":
@@ -719,7 +727,6 @@ class Desk(QualDesk,Simulation):
             s.pop("break_pending",None)
             s["break_finished"]=True
             r.record(["timeout decision",d["decision"]])
-            import breaks
             breaks.restore(r)
             self._save()
             return self._state()
@@ -752,7 +759,19 @@ class Desk(QualDesk,Simulation):
             check(not s.get("readonly") and m and len(d["m"].encode())<=380 and not re.search(r"[\x00-\x1f\x7f]",d["m"]),
                   "消息无效或过长 / Invalid or oversized message")
             if m.lower()=="!unpause":
-                r.unpause(self.badges.nick)
+                if s.get("manual"):
+                    token=r.manual_timer
+                    if self.link:self.link.manual.put((None,m,"manual"))
+                    else:self.note("↗",m)
+                    if r.stop_requested is None and breaks.manual_timer_valid(r,token):
+                        r.stop_requested=r.clock()
+                        r.record(["manual unpause",token[0]])
+                        if self.link:
+                            self.link.manual.put(Notice(None,"!mp aborttimer",lambda:breaks.manual_timer_valid(r,token),manual=True))
+                        else:
+                            self.note("↗","!mp aborttimer")
+                            breaks.finish_stop(r)
+                else:r.unpause(self.badges.nick)
                 self._save()
                 return self._state()
             if not m.startswith(("!","/")):
@@ -808,14 +827,7 @@ class Desk(QualDesk,Simulation):
             self._save()
             return self._state()
         if op=="protect_entry":
-            check(not r.q and s["phase"]=="draft" and s["action"]=="protect" and r.c.get("protect_first")=="private" and d["code"] in r.legal() and d["turn"]==s["turn"] and d["step"]==s["step"],"Invalid protect")
-            check(not s.get("manual") and not s.get("call"),"Automation paused")
-            s["protected"].append(d["code"])
-            s["log"].append([s["turn"],"protect",d["code"]])
-            s["step"]+=1
-            pair=r.protect_pair(s["log"])
-            if pair:r.send(pair)
-            r.advance()
+            r.enter_protects(d["step"],d["entries"])
             self._save()
             return self._state()
         if op=="force_close":
@@ -984,7 +996,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.2.1",html=page(),js_api=Bridge(),width=1230,height=830,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.3",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:
@@ -1005,4 +1017,10 @@ if __name__=="__main__":
         finally:
             (DATA.parent/"studio-seven-report.json" if not getattr(sys,"frozen",False) else Path(sys.executable).with_suffix(".smoke.txt")).write_text(json.dumps(report,ensure_ascii=False),"utf8")
             window.destroy()
+    if not testing:
+        try:
+            if desk.root._do("preferences",{}).get("autoUpdate",True):desk.root.updater.action("auto")
+        except (ValueError,OSError,AttributeError):pass
     webview.start(smoke if testing else None,gui="edgechromium",icon=str(ROOT/"AutoRef.ico"))
+    if not testing:
+        desk.root.updater.on_exit(any(d.ref and not d.ref.s.get("closed") and d.session=="live" for d in desk.desks.values()))

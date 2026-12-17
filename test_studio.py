@@ -34,7 +34,8 @@ class Studio(TestCase):
         self.assertIn("murorachi | 6 - 6 | Harunari // We're going to Tiebreaker! Pick: Harunari",self.out)
         self.s["wins"]["red"]=7
         r.advance()
-        self.assertEqual(self.out[-1],"murorachi | 7 - 6 | Harunari // murorachi wins! GGWP")
+        self.assertEqual(self.out[-3],"murorachi | 7 - 6 | Harunari // murorachi wins! GGWP")
+        self.assertEqual(self.out[-1],"!mp timer 60")
 
     def test_protect(self):
         r=self.r

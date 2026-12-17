@@ -116,7 +116,7 @@ def test():
         cancel("state.s.call='QA';notified='';alertQualifier()")
         cancel("state.undo=[{id:1,kind:'roll'}];void requestUndo()")
         cancel("Array.from(document.querySelectorAll('#tools button')).find(el=>el.textContent==='!mp close').click()")
-        cancel("state.legal=['NM1'];chooseProtect('red',0)","#backProtect")
+        cancel("state.protectForm={step:0,legal:['NM1','HD1'],tokens:[['red',false],['blue',false]],entries:{}};chooseProtect()","#backProtect")
         cancel("forceCloseKey=state.key;Array.from(document.querySelectorAll('#tools button')).find(el=>el.textContent==='!mp close').click()")
         assert ev("!errors.length&&!document.body.innerText.includes('fn is not a function')")
         passed=True

@@ -382,7 +382,9 @@ class Qualifiers(Groups,Engine):
             s["arrivals"]={str(v["uid"]):v.get("display",n) for n,v in rows.items()}
             self.queue_arrivals()
             if s["queue"]:self.next_makeup()
-            else:s.update(phase="done",close_ok=True)
+            else:
+                s.update(phase="done",close_ok=True)
+                self.start_close()
             return
         if a["purpose"]=="short" and self.force_until and s["phase"]=="lobby":
             if self.scheduled() and self.clock()<self.plan["start"]:
@@ -461,6 +463,8 @@ class Qualifiers(Groups,Engine):
                 s["lineup_change"]=True
                 self.call_ref("开赛时名单发生变化 / Check the starting lineup")
             if p=="done" and not s.get("closed") and " joined in slot " in msg:
+                s.pop("close_at",None)
+                self.arm(0)
                 s.update(phase="settle",close_ok=False,finish_wait=self.clock()+2)
                 s.pop("closing",None)
                 self.cancel()

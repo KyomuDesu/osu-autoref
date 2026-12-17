@@ -84,9 +84,33 @@ class Release(unittest.TestCase):
         d._save=lambda:None
         d._state=lambda:{}
         d.link=None
-        for i in range(1,5):
-            d._do("protect_entry",dict(turn=s["turn"],step=s["step"],code="NM"+str(i)))
-            self.assertEqual(sum(m.startswith("Protect |") for m in v.out),i//2)
+        d._do("protect_entry",dict(step=0,entries={"blue":["NM2","NM3"],"red":["NM1","NM4"]}))
+        self.assertEqual(sum(m.startswith("Protect |") for m in v.out),2)
+        self.assertEqual(s["protected"],["NM1","NM2","NM3","NM4"])
+
+    def test_protect_before_order(self):
+        r,s=self.v.r,self.v.s
+        r.c.update(protect_first="private",draft="protectA protectB banA banB pickA pickB")
+        s.update(phase="roll",step=0,first={})
+        r.enter_protects(0,{"blue":["HD1"],"red":["NM1"]})
+        self.assertFalse(s["protected"])
+        self.assertFalse(self.v.out)
+        s["first"]=dict(ban="red",pick="blue")
+        r.advance()
+        self.assertEqual(s["protected"],["NM1","HD1"])
+        self.assertEqual(s["action"],"ban")
+        self.assertEqual(sum(m.startswith("Protect |") for m in self.v.out),1)
+
+    def test_protect_wait_once(self):
+        r,s=self.v.r,self.v.s
+        r.live=True
+        r.c.update(protect_first="private",draft="protectA protectB banA banB pickA pickB")
+        s["first"]=dict(ban="red",pick="blue")
+        r.advance()
+        r.prompt()
+        self.assertEqual(sum("!ref" in m for m in self.v.out),1)
+        with self.assertRaises(ValueError):r.enter_protects(0,{"blue":["NM1"],"red":["NM1"]})
+        self.assertFalse(s["protected"])
 
     def test_delegated_ban(self):
         r=self.v.r

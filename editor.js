@@ -95,6 +95,8 @@ function draw(keep=false){
  renderTabs();drawRooms()
  $('main').innerHTML='<article>'+html+'</article>'
  $('main').scrollTop=keep?y:0
+ if(screen==="home")bindProfileOrder()
+ if(screen==="account")refreshUpdate()
  animateView(motion);if(screen=='live'){prev='';update()}
  if(screen=='login'){
   let pw=$('.access input[type=password]')
@@ -123,14 +125,49 @@ let prefs={},previewTimer
 function preference(values){Object.assign(prefs,values);return api('preferences',values).catch(e=>toast(e.message))}
 function ring(){if((prefs.volume??50)>0)api('ring',{volume:prefs.volume??50}).catch(()=>{})}
 function previewVolume(v){prefs.volume=Number(v);clearTimeout(previewTimer);previewTimer=setTimeout(()=>{preference({volume:prefs.volume,sound:true});ring()},90)}
+let updateTimer
+async function refreshUpdate(mode='status'){
+ clearTimeout(updateTimer)
+ const el=$('#versionCheck')
+ if(!el)return
+ const label=el.querySelector('small'),btn=el.querySelector('button')
+ btn.disabled=true
+ let info
+ try{info=await api('app_update',{mode})}catch{info={state:'failed'}}
+ if(!el.isConnected)return
+ const v=info.version?'v'+info.version:''
+ const labels={idle:'',current:t('已是最新版本','Up to date'),checking:t('正在检查…','Checking…'),downloading:t('正在下载 ','Downloading ')+v,ready:v+t(' 已就绪，退出后备份并安装',' ready. Backup and install on exit.'),available:t('发现新版 ','Available: ')+v,source:t('发现新版 ','Available: ')+v,failed:t('更新未完成，请检查网络或目录权限','Update failed. Check the network and folder permissions.')}
+ label.textContent=labels[info.state]||labels.idle
+ const pending=['checking','downloading'].includes(info.state)
+ btn.disabled=pending||info.state==='ready'
+ btn.textContent=info.state==='available'?t('下载更新','Download'):info.state==='source'?t('查看新版','View release'):info.state==='ready'?t('等待退出','On exit'):t('检查更新','Check for updates')
+ btn.onclick=()=>info.state==='source'?api('updates'):refreshUpdate(info.state==='available'?'download':'check')
+ if(pending)updateTimer=setTimeout(()=>refreshUpdate(),900)
+}
+function updateControls(){
+ const enabled=prefs.autoUpdate!==false
+ const toggle='<button class="toggle '+(enabled?'on':'')+'" role="switch" aria-label="'+t('自动更新','Automatic updates')+'" aria-checked="'+enabled+'" onclick="run(handlers['+bind(async()=>{
+  const saved=await api('preferences',{autoUpdate:!enabled})
+  prefs.autoUpdate=saved.autoUpdate
+  await api('app_update',{mode:enabled?'disable':'auto'})
+  draw(true)
+ })+'])"><span></span></button>'
+ return line(t('自动更新','Automatic updates'),toggle,t('启动时检查，退出时备份并安装。','Check on startup. Back up and install on exit.'))+
+ '<div id="versionCheck" class="setting"><div><strong>AutoRef · Beta v'+appVersion+'</strong><small></small></div><button class="small" disabled>'+t('检查更新','Check for updates')+'</button></div>'
+}
 function settingsScreen(){
- return head('AutoRef   /   Beta v1.2.1',t('设置','Settings'),'')+
+ const group=body=>'<div class="preferenceGroup">'+body+'</div>'
+ return head('',t('设置','Settings'),'')+'<div class="preferences">'+
+ group(
  line(t('裁判账号','Account'),db.account?B(t('退出并忘记密码','Sign out & forget'),async()=>{await api('logout');db.account=db.nick=auth.nick=auth.pw=auth.secret='';unlocked=false;go('login')},'small'):B(t('登录','Sign in'),()=>go('login'),'small'),db.account||t('离线模式','Offline'))+
- line(t('界面语言','Interface language'),B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'small'))+
- apiForm()+
  (state.s&&!endedDesk()?line(t('当前房间','Active room'),B(t('停止执裁','Stop refereeing'),()=>modal(t('停止执裁？','Stop refereeing?'),t('退出 IRC，保留房间和本地记录。','Leave IRC and keep the room open.'),leaveDesk),'small danger')):'')+
- line(t('裁判提示音','Referee alerts'),'<div class="audioControl"><input aria-label="'+t('裁判提示音','Referee alerts')+'" type="range" min="0" max="100" value="'+(prefs.volume??50)+'" oninput="previewVolume(this.value)"></div>')+
- line(t('诊断与比赛记录','Match diagnostics'),B(t('导出日志','Export logs'),async()=>modal(t('文件已保存','Saved'),await api('export')),'small'),t('包含名单和房间聊天，请谨慎分享。','Includes rosters and room chat. Review before sharing.'))
+ apiForm(true))+
+ group(
+ line(t('界面语言','Interface language'),B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'small'))+
+ line(t('裁判提示音','Referee alerts'),'<div class="audioControl"><input aria-label="'+t('裁判提示音','Referee alerts')+'" type="range" min="0" max="100" value="'+(prefs.volume??50)+'" oninput="previewVolume(this.value)"></div>'))+
+ group(updateControls())+
+ group(
+ line(t('诊断与比赛记录','Match diagnostics'),B(t('导出日志','Export logs'),async()=>modal(t('文件已保存','Saved'),await api('export')),'small'),t('包含名单和房间聊天，请谨慎分享。','Includes rosters and room chat. Review before sharing.')))+'</div>'
 }
 function library(){
  let rooms=db.games.length?card(t('未结束的房间','Open rooms'),db.games.map(([key,ch,r])=>line(ch,row(B(t('归档','Archive'),()=>modal(t('归档本地记录？','Archive locally?'),ch,async()=>{await api('archive',{key});db.games=db.games.filter(a=>a[0]!==key);refresh()}),'plain small')+B(t('恢复','Resume'),()=>db.account?start('restore',key):go('login'),'small')),r)).join('')):''
@@ -165,17 +202,23 @@ function renderTabs(){
  }
 }
 function overview(){
- return '<div class="identity">'+field(p,'name',t('赛事全名','Tournament name'))+field(p,'short',t('简称','Short name'))+'</div>'+
- line(t('房间播报','Room language'),choice(p,'lang',{en:'English',zh:'中文'}),'')+
- '<div class="roomSample"><small>'+t('房名预览','Room preview')+'</small><b id="titlePreview">'+E(p.short||p.name||'ZKC3')+': (Player A) vs (Player B)</b></div>'+(isSaved()?'<h3 class="formatTitle">'+pages()[1]+'</h3>'+formatPage()+deleteButton(p):'')
+ const names='<div class="identity">'+field(p,'name',t('赛事全名','Tournament name'))+field(p,'short',t('简称','Short name'))+'</div>'
+ const language=
+ line(t('房间播报','Room language'),choice(p,'lang',{en:'English',zh:'中文'}),'')
+ const preview=
+ '<div class="roomSample"><small>'+t('房名预览','Room preview')+'</small><b id="titlePreview">'+E(p.short||p.name||'ZKC3')+': (Player A) vs (Player B)</b></div>'
+ if(!isSaved())return names+language+preview
+ return '<div class="profileDetails">'+section(t('赛事名称','Tournament'),names)+section(t('比赛房间','Lobby'),language+preview)+formatPage(true)+'</div>'+deleteButton(p)
 }
-function formatPage(){
- return line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{p.ts=Math.max(p.size,p.ts);refresh()}))+
+function formatPage(grouped=false){
+ const roster=line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{p.ts=Math.max(p.size,p.ts);refresh()}))+
  (p.size>1?line(t('队伍人数上限','Team Size'),slim(p,'ts'),'')+
  line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','Everyone'),captains:t('仅队长','Captains only')})):'')+
- (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team Vs',true:'Head-to-Head'})): '')+
+ (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team Vs',true:'Head-to-Head'})): '')
+ const scoring=
  line(t('计分模式','Scoring'),choice(p,'score',{3:'ScoreV2',0:'Score'}),'osu!standard')+
  line('No Fail',choice(p,'nf',{true:t('强制','Required'),false:t('不强制','Optional')}))
+ return grouped?section(t('上场阵容','Lineup'),roster)+section(t('计分规则','Scoring'),scoring):roster+scoring
 }
 function removeStage(i){
  if(p.stages.length==1)return toast(t('至少保留一个阶段','Keep at least one stage'))
@@ -250,12 +293,12 @@ function addElim(){
  })
  p.stages=list.concat(items);initRounds(p);changeStage(list.length)
 }
-function apiForm(){
- return '<details class="pref" '+(!auth.client&&!auth.hideApi?'open':'')+'><summary>osu! API · OAuth</summary>'+field(auth,'client','Client ID')+field(auth,'secret','Client secret','password')+row(field(auth,'rememberApi',t('保存到本机','Save on this PC'),'check')+field(auth,'hideApi',t('不再提示','Do not remind me'),'check')+B(t('保存','Save'),async()=>{
+function apiForm(settings=false){
+ return '<details class="pref" '+(!auth.client&&!auth.hideApi?'open':'')+'><summary>osu! API · OAuth</summary>'+(settings?'<div class="credentialFields">':'')+field(auth,'client','Client ID')+field(auth,'secret','Client secret','password')+row(field(auth,'rememberApi',t('保存到本机','Save on this PC'),'check')+field(auth,'hideApi',t('不再提示','Do not remind me'),'check')+B(t('保存','Save'),async()=>{
  if($('main :invalid'))return $('main :invalid').reportValidity()
  await api('api_credentials',{client:auth.client,secret:auth.secret,rememberApi:auth.rememberApi})
  await preference({rememberApi:auth.rememberApi,hideApi:auth.hideApi});refresh();toast(t('已保存','Saved'),'saved')
- },'small'))+'</details>'
+ },'small'))+(settings?'</div>':'')+'</details>'
 }
 
 function repoDialog(profile){
@@ -285,7 +328,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='1.2.1'
+const appVersion='1.3'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{

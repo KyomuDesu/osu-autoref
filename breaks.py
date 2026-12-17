@@ -33,9 +33,34 @@ def fail(r):
     s["break_issue"]="暂停计时未确认，请核对房间 / Timeout timer unconfirmed"
     r.arm(0)
 
+def player_timer(r):
+    s=r.s
+    if any(s.get(k) for k in ("closed","readonly","call","break_pending","break_issue")):return
+    if getattr(r,"live",False) and s.get("timer_pending"):return
+    owner=s.get("break_owner")
+    if owner is None:return
+    if r.q:
+        if s["phase"]!="paused" or s.get("paused_by")!=str(owner):return
+    elif not s.get("extra_active") or s["phase"] not in ("ready","draft"):return
+    end=s.get("break_end") or s.get("deadline",0)
+    if end>r.clock():return (owner,end)
+
+def manual_timer_valid(r,token):
+    s=r.s
+    if not token or not s.get("manual") or r.manual_timer!=token or s["phase"]!="paused":return False
+    if s.get("break_owner")!=token[0] or token[1]<=r.clock()+0.5:return False
+    if any(s.get(k) for k in ("closed","readonly","call","break_issue","closing")):return False
+    view=s.get("room_view",{})
+    return not getattr(r,"live",False) or (view.get("clock")=="timer" and abs(view.get("until",0)-token[1])<=2)
+
 def finish_stop(r):
     r.stop_requested=None
     s=r.s
+    if s.get("manual") and r.manual_timer:
+        r.manual_timer=None
+        for k in ("break_owner","extra_active","break_end"):s.pop(k,None)
+        if not r.q:s.update(break_finished=True,left=0)
+        return
     if s.get("manual") or s.get("call") or s.get("closed"):return
     if r.q and s["phase"]=="paused" and str(s.get("break_owner"))==s.get("paused_by"):
         r.arm(0)

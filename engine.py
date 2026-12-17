@@ -11,7 +11,7 @@ from referee import check, Ref, OTHER, norm, side, verb, side as team_name
 
 DEFAULT = dict(roll_seconds=45, protect_seconds=90, protect_expire="skip", reminder=300, per_game=1, personal=False, allow_skip=False, pick_limit=0, nm_limit=0, ban_limit=0, nm_ban=0, global_pick=False,
                protect_group=False, pick_expire="random", ban_expire="skip", force=False,
-               pause_count=2, pause_seconds=120, tb_seconds=180, abort_seconds=30,
+               allow_tb_show=False, pause_count=2, pause_seconds=120, tb_seconds=180, abort_seconds=30,
                auto_abort=False, abort_count=1, settle_seconds=10, rematch_count=1,
                auto_begin=True, fm_quota=False, allow_ez=True, tb_ez="", fm_ez="",
                grace=0, percentage=0, tb_pause=False, ban_seconds=90, tech_seconds=120)
@@ -46,6 +46,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.s.setdefault("aliases",{})
         self.names.update(self.s["aliases"])
         self.s.setdefault("next_check",0)
+        self.manual_timer=None
         self.waiting=False
         self.preview=False
         self.poll_at=self.clock()+9
@@ -143,6 +144,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if bool(s.get("manual"))==on:
             return
         self.stop_requested=None
+        self.manual_timer=breaks.player_timer(self) if on else None
         if on:self.finish_watch.clear(self)
         s["manual"]=on
         self.record(["manual",on,s["phase"]])
@@ -151,6 +153,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.pending_calls.clear()
         self.cancel_rolls()
         if on:
+            if s["phase"]=="done":
+                s.pop("close_at",None)
+                s.pop("show_offer",None)
             s["manual_at"]=self.clock()
             # Leave the server timer alone, including a queued match start.
             s.pop("timer_pending",None)
@@ -320,8 +325,64 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if secs:
             self.send(f"!mp timer {secs}")
 
+    def protect_form(self):
+        s=self.s
+        if self.q or self.c.get("protect_first")!="private" or any(s.get(k) for k in ("manual","call","closed","readonly")):return
+        ready=s["phase"]=="draft" and s.get("action")=="protect"
+        if not ready and s["phase"] not in ("roll","choice"):return
+        tokens=[]
+        losses=dict(s.get("lost_protects",{}))
+        for token in self.c["draft"].split()[s["step"]:]:
+            if not token.startswith("protect"):break
+            team="red" if token.endswith("A") else "blue"
+            skip=losses.get(team,0)>0
+            if skip:losses[team]-=1
+            tokens.append([team,skip])
+        if not tokens:return
+        pool=[k for k in self.pool if k!="TB" and k not in s["used"] and k not in s["protected"]]
+        return dict(step=s["step"],tokens=tokens,legal=pool,ready=ready,entries=s.get("private_entries",{}))
+
+    def enter_protects(self,step,entries):
+        form=self.protect_form()
+        if not form or step!=form["step"]:raise ValueError("Protect 已过期 / Protect expired")
+        counts={t:form["tokens"].count([t,False]) for t in ("red","blue")}
+        if not isinstance(entries,dict) or any(not isinstance(entries.get(t),list) or len(entries[t])!=n for t,n in counts.items()):
+            raise ValueError("请核对双方 Protect / Check both teams")
+        picks=entries["red"]+entries["blue"]
+        if any(k not in form["legal"] for k in picks) or len(set(picks))!=len(picks):
+            raise ValueError("Protect 重复或不可用 / Duplicate or unavailable map")
+        self.s["private_entries"]=entries
+        if form["ready"]:self.publish_protects(form)
+
+    def publish_protects(self,form):
+        s=self.s
+        entries=s.pop("private_entries",{"red":[],"blue":[]})
+        offsets={"red":0,"blue":0}
+        for team,skip in form["tokens"]:
+            code=""
+            if skip:s["lost_protects"][team]-=1
+            else:
+                code=entries[team][offsets[team]]
+                offsets[team]+=1
+                s["protected"].append(code)
+            s["log"].append([team,"protect",code])
+            s["step"]+=1
+            pair=self.protect_pair(s["log"])
+            if pair:self.send(pair)
+        s.pop("private_wait",None)
+        self.advance()
+
     def prompt(self):
         s=self.s
+        form=self.protect_form()
+        if form:
+            if form["entries"] or all(skip for _,skip in form["tokens"]):
+                self.publish_protects(form)
+            elif s.get("private_wait")!=s["step"]:
+                s["private_wait"]=s["step"]
+                if getattr(self,"live",False) or self.preview:
+                    self.send("请等待裁判录入双方的 Protect。若长时间没有进展，请输入 !ref 提醒裁判。" if self.c.get("lang")=="zh" else "Waiting for the referee to enter both teams’ Protects. If there’s a delay, please type !ref.")
+            return
         if self.skip_lost_bans():
             return
         if s["action"]=="protect" and self.c.get("protect_first")=="private":return
@@ -386,7 +447,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.s.pop("extra_active",None)
         self.last_notice=None
         self.s.update(ready_check=False,warned=False,incident=[],started=0,forced=False,extended=False,attempt=self.s.get("attempt",0)+1)
-        if k=="TB": self.announce(True)
+        if k=="TB" and not self.s.get("tb_show"): self.announce(True)
         super().select(k)
         from messages import fm_notice
         for notice in fm_notice(self,k):
@@ -466,6 +527,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if self.q or s.get("pending_review_change") or s.get("before")!="settle":return
         if not s["lineup"] or s["lineup"].keys()!=s["scores"].keys() or s["incident"]:return
         totals,players=self.score_details()
+        if s.get("tb_show"):
+            self.end_show(totals,players)
+            return
         if totals["red"]==totals["blue"]:return
         winner=max(totals,key=totals.get)
         s["wins"][winner]+=1
@@ -509,6 +573,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         now=self.clock()
         if any(s.get(k) for k in ("manual","call","closed","readonly","break_issue","break_pending")):return False
         if self.stop_requested is not None or now-self.last_stop.get(name,float("-inf"))<3 or not self.remaining():return False
+        if not breaks.player_timer(self):return False
         owner=s.get("break_owner")
         if self.q:
             if s["phase"]!="paused" or owner is None or str(owner)!=s.get("paused_by"):return False
@@ -523,6 +588,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
 
     def player(self,nick,msg):
         s=self.s
+        if s["phase"]=="done":
+            if msg.strip().lower()=="!tb":self.vote_show(nick)
+            return
         if s.get("manual"):
             if self.q or s["phase"]!="paused" or s.get("before")!="draft" or s.get("pending_review_change"):return
             action=s["action"]
@@ -738,6 +806,17 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s.get("manual"):
             return False
         now=self.clock()
+        if s["phase"]=="done":
+            if not s.get("close_at") or now<s["close_at"]:return False
+            if any(s.get(k) for k in ("closed","closing","call","readonly","queue")):return False
+            if self.q and not s.get("close_ok"):return False
+            if s.get("room_view",{}).get("status") in ("playing","starting"):return False
+            s.pop("close_at")
+            s.pop("show_offer",None)
+            self.arm(0)
+            s["closing"]=now+20
+            self.send("!mp close")
+            return True
         self.finish_watch.tick(self)
         if self.stop_requested is not None:
             if now-self.stop_requested>=12:
@@ -1183,6 +1262,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         super().system(msg)
 
     def finish(self):
+        if self.s.get("tb_show") and self.s["phase"]=="done":return
         if score_guard.hold(self):return
         if self.s.get("makeup"):
             self.finish_makeup()
@@ -1226,6 +1306,48 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def victory(self,w,ff=False):
         end=" wins by default" if ff else " wins! GGWP"
         self.send(self.board()+self.label(w)+end)
+        self.start_close(not ff and self.opt.get("allow_tb_show") is True and "TB" in self.pool)
+
+    def start_close(self,offer=False):
+        s=self.s
+        if s["phase"]!="done" or any(s.get(k) for k in ("closed","closing","manual","readonly","call","close_at")):return
+        if self.q and (s.get("queue") or not s.get("close_ok")):return
+        zh=self.c.get("lang")=="zh"
+        s.update(show_offer=offer,show_votes=[],close_at=self.clock()+60)
+        if offer:
+            self.send("想玩 TB Show？双方请在 60 秒内输入 !tb，否则房间将自动关闭。" if zh else "TB Show? Both teams have 60s to type !tb before the room closes.")
+        else:
+            text="房间将在 60 秒后关闭。" if zh else "Room closes in 60s."
+            if self.q:self.tell(None,("资格赛结束，感谢各位参赛！" if zh else "Qualifiers complete. Thanks for playing! ")+text)
+            else:self.send(text)
+        self.arm(60)
+        self.send("!mp timer 60")
+
+    def vote_show(self,nick):
+        s=self.s
+        if not s.get("show_offer") or self.clock()>=s.get("close_at",0):return
+        if any(s.get(k) for k in ("manual","closed","closing","call","readonly")):return
+        if s.get("room_view",{}).get("status") in ("starting","playing"):return
+        uid=self.names.get(norm(nick))
+        side=next((t for t in ("red","blue") if uid in self.teams[t]),None)
+        if not side or side in s["show_votes"]:return
+        s["show_votes"].append(side)
+        for team in ("red","blue"):
+            status="Yes" if team in s["show_votes"] else "Waiting"
+            self.send(f"TB Show | {self.label(team)} · {status}")
+        if len(s["show_votes"])==2:
+            s.pop("close_at")
+            s.update(show_offer=False,tb_show=True)
+            self.send("!mp aborttimer")
+            self.select("TB")
+
+    def end_show(self,totals,players):
+        s=self.s
+        s.update(show_result=dict(totals=totals,players=players),phase="done",lineup={},scores={})
+        self.arm(0)
+        if not s.get("manual"):
+            self.announce_scores(totals,players)
+            self.start_close()
 
     def announce(self,tb=False):
         s=self.s

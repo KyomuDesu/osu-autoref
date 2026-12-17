@@ -1,12 +1,14 @@
-# beta v1.2
+# AutoRef · beta v1.3
 
 Windows x64 · Pre-release
 
-下载 `AutoRef-Beta-v1.2.exe`。升级前退出旧版，备份同目录的 `RefData7`。
+- 人工接管时可在裁判端发送 `!unpause`。只提前结束已确认的选手暂停，保留系统计时和后续暂停队列。
+- 新增赛事级「允许 TB Show」开关，默认关闭。双方在 60 秒内输入 `!tb` 即可进行 Freemod 表演赛，正式比分不变。
+- 正赛及资格赛结算后 60 秒自动关房，倒计时期间人工接管即可取消。
+- 拖动赛事图标左侧的三横杠排序，编辑档案后仍保留顺序。
+- 重整赛事设置和裁判台。裁判可先录入任一方的 Protect，双方填完且 BP 顺序确定后再公布。
+- 新增自动检查、下载更新及安装前备份，可在设置中关闭自动更新。
 
-- 支持资格赛与正赛。人工接管期间继续监听房间回执，可按实际进度恢复自动。
-- 正赛可分别授权队员代 Ban、代 Pick 和申请暂停。私下 Protect 成对公布，校对时按 BO 限制比分和 TB。
-- 每队每场默认一次自动 abort。超出次数或时间窗口时提醒裁判。聊天中的 abort 请求只提醒，不会直接中止比赛。
-- 调整暂停队列、房间倒计时与名单核对频率。裁判提示音默认 50%，调至 0 静音。
+请下载 **AutoRef-Beta-v1.3.exe**。从旧版本升级时，先退出旧程序，备份 RefData7，将新版放在原程序同目录。请在赛前演练规则。
 
-请先按 [README](https://github.com/KyomuDesu/osu-autoref/blob/beta-v1.2/README.md) 进行赛前演练。遇到问题请提交 [Issue](https://github.com/KyomuDesu/osu-autoref/issues)，也欢迎提交 [PR](https://github.com/KyomuDesu/osu-autoref/pulls)。
+[使用说明](https://github.com/KyomuDesu/osu-autoref/blob/beta-v1.3/README.md) · [反馈问题](https://github.com/KyomuDesu/osu-autoref/issues) · [提交 PR](https://github.com/KyomuDesu/osu-autoref/pulls)

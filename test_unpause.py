@@ -81,6 +81,89 @@ class Timeouts(unittest.TestCase):
         v.r.manual(True)
         self.assertFalse(v.r.unpause("a"))
 
+    def takeover(self,v):
+        import studio
+        from connection import Link
+        d=studio.Desk()
+        d.ref=v.r
+        d.online=True
+        d._save=lambda:None
+        d._state=lambda:None
+        d.link=Link("owner","",False,"#mp_123",start=False)
+        d.link.hold=True
+        v.r.live=True
+        v.s["room_view"]=dict(clock="timer",until=v.s["deadline"])
+        v.r.manual(True)
+        d._do("send",{"m":"!unpause"})
+        self.assertEqual(d.link.manual.get_nowait(),(None,"!unpause","manual"))
+        return d
+
+    def test_irc_manual_command(self):
+        import rooms, time
+        v=self.match()
+        d=self.takeover(v)
+        session=rooms.Session()
+        session.running=True
+        session.nick="owner"
+        link=session.attach("owner","fake","","#mp_123")
+        link.joined=link.hold=True
+        command=d.link.manual.get_nowait()
+        d.link=link
+        link.manual.put((None,"!unpause","manual"))
+        link.manual.put(command)
+        out=[]
+        now=time.monotonic()
+        session.pump(out.append,now)
+        session.pump(out.append,now+1)
+        self.assertEqual(out,["PRIVMSG #mp_123 :!unpause","PRIVMSG #mp_123 :!mp aborttimer"])
+        link.manual.put(command)
+        v.s["room_view"]["clock"]="start"
+        session.pump(out.append,now+2)
+        self.assertEqual(len(out),2)
+
+    def test_manual_command(self):
+        v=self.match()
+        v.r.player("b","!timeout")
+        d=self.takeover(v)
+        command=d.link.manual.get_nowait()
+        self.assertEqual(command.text,"!mp aborttimer")
+        self.assertTrue(command.valid())
+        v.r.system("Aborted the countdown.")
+        self.assertTrue(v.s["manual"])
+        self.assertNotIn("extra_active",v.s)
+        self.assertEqual(v.s["extra_time"][0][0],"blue")
+        self.assertFalse(command.valid())
+
+    def test_manual_system_timer(self):
+        v=test_studio.Studio()
+        v.setUp()
+        v.s.update(phase="ready",key="NM1")
+        v.r.arm(120)
+        v.r.player("a","!timeout")
+        d=self.takeover(v)
+        self.assertTrue(d.link.manual.empty())
+        self.assertTrue(v.s["extra_time"])
+
+    def test_manual_replacement(self):
+        v=self.match()
+        d=self.takeover(v)
+        cmd=d.link.manual.get_nowait()
+        v.s["room_view"]["until"]+=30
+        self.assertFalse(cmd.valid())
+
+    def test_manual_qual(self):
+        v=test_live16.Live()
+        v.setUp()
+        v.r.begin()
+        v.verify([1,2],ready=False)
+        v.r.player("P1","!timeout")
+        v.s["timer_pending"]=False
+        d=self.takeover(v)
+        self.assertTrue(d.link.manual.get_nowait().valid())
+        v.r.system("Aborted the countdown.")
+        self.assertNotIn("break_owner",v.s)
+        self.assertTrue(v.s["manual"])
+
     def test_hd_only(self):
         v=test_room_sync.RoomSync()
         v.setUp()

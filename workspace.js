@@ -19,6 +19,7 @@ function rulesPage(){
  html+=line(t('允许队员代 Ban','Allow team members to ban'),flag(o,'team_ban'))
  html+=line(t('重赛核对原阵容','Require the same lineup for replays'),flag(o,'lock_replay'))
  }
+ html+=line(t('允许 TB Show','Allow TB Show'),flag(o,'allow_tb_show'))
  const access=html
  html=line(t('允许 EZ','Allow EZ'),flag(o,'allow_ez'))
  if(o.allow_ez){
@@ -71,27 +72,34 @@ function poolPage(details){
  }
  return out
 }
+function measured(obj,key,unit){
+ return slim(obj,key).replace('class="field ','class="field measured ').replace('</label>','<span>'+E(unit)+'</span></label>')
+}
 function timePage(){
  let c=p.common,o=c.opt
  let exp={random:t('自动随机抽取可用图','Choose a random eligible map'),transfer:t('移交对方，再超时找裁判','Pass the turn once, then call a referee'),ref:t('呼叫裁判','Call a referee')}
- let out='<div class="time-line labels"><span></span><span>'+t('时限（秒）','Limit (s)')+'</span><span>'+t('超时后','On expiry')+'</span></div>'
- for(let k of ['ban','pick','protect'])out+='<div class="time-line"><strong>'+k[0].toUpperCase()+k.slice(1)+'</strong>'+(k=='pick'?slim(c,'draft'):slim(o,k+'_seconds'))+field(o,k+'_expire','',k=='pick'?exp:{skip:t('放弃本次机会','Skip this turn'),...exp})+'</div>'
- out+=line(t('准备时间（秒）','Ready time (s)'),row(slim(c,'ready',t('普通图','Regular'))+slim(o,'tb_seconds','TB')))
- out+=line(t('准备超时','Ready timeout'),choice(o,'force',{false:t('呼叫裁判','Call referee'),true:p.size===1?t('双方到场后强开','Start if both players are present'):t('阵容齐全时强开','Start with a full lineup')}))
- out+=line(t('资格赛 !timeout','Qualifier !timeout'),row(slim(o,'qual_pause_count',t('每人每场','Per player per match'))+slim(o,'qual_pause_seconds',t('秒','Seconds'))),t('每完成两张常规图，在下一张准备时提醒。','Show a reminder before the next map after every two regular maps.'))
- out+=line(t('正赛 !timeout','Match !timeout'),row(slim(o,'pause_count',p.size===1?t('每人每场','Per player per match'):t('每队每场','Per team per match'))+slim(o,'per_game',p.size===1?t('每人每图','Per player per map'):t('每队每图次数','Per team per map'))+slim(o,'pause_seconds',t('秒','Seconds'))))
+ let draft='<div class="time-line labels"><span></span><span>'+t('时限（秒）','Limit (s)')+'</span><span>'+t('超时后','On expiry')+'</span></div>'
+ for(let k of ['ban','pick','protect'])draft+='<div class="time-line"><strong>'+k[0].toUpperCase()+k.slice(1)+'</strong>'+(k=='pick'?slim(c,'draft'):slim(o,k+'_seconds'))+field(o,k+'_expire','',k=='pick'?exp:{skip:t('放弃本次机会','Skip this turn'),...exp})+'</div>'
+ let ready=line(t('准备时间（秒）','Ready time (s)'),row(slim(c,'ready',t('普通图','Regular'))+slim(o,'tb_seconds','TB')))
+ ready+=line(t('准备超时','Ready timeout'),choice(o,'force',{false:t('呼叫裁判','Call referee'),true:p.size===1?t('双方到场后强开','Start if both players are present'):t('阵容齐全时强开','Start with a full lineup')}))
+ const count=t('每场次数','Per match'),perMap=t('每图次数','Per map'),length=t('时长（秒）','Duration (s)')
+ const number=(key,label)=>slim(o,key).replace('<input ','<input aria-label="'+E(label)+'" ')
+ const qual=t('资格赛 · 每人','Qualifiers · Player'),match=p.size===1?t('正赛 · 每人','Match · Player'):t('正赛 · 每队','Match · Team')
+ let out='<div class="timeoutTable"><span></span><span>'+count+'</span><span>'+perMap+'</span><span>'+length+'</span>'+
+ '<strong>'+qual+'</strong>'+number('qual_pause_count',qual+' '+count)+'<div class="sharedCap">'+number('per_game',t('两种赛制共用每图次数','Per map, both formats'))+'</div>'+number('qual_pause_seconds',qual+' '+length)+
+ '<strong>'+match+'</strong>'+number('pause_count',match+' '+count)+number('pause_seconds',match+' '+length)+'</div>'
  if(p.size>1)out+=line(t('允许队员申请暂停','Allow team members to request a timeout'),flag(o,'team_timeout'))
  out+=line(t('TB 禁用暂停','Disable timeout on TB'),flag(o,'no_tb_timeout'))
- out+=line(t('正赛提醒间隔（秒）','Match reminder interval (s)'),slim(o,'reminder'),t('提示 !timeout、!unpause 和 !ref，填 0 关闭。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
- return out
+ const reminders=line(t('资格赛提醒','Qualifier reminder'),'<span>'+t('每两张常规图提醒一次','Every two regular maps')+'</span>')+line(t('正赛提醒间隔（秒）','Match reminder interval (s)'),slim(o,'reminder'),t('提示 !timeout、!unpause 和 !ref，填 0 关闭。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
+ return '<div class="timerSections">'+section('Ban / Pick',draft)+section(t('开图准备','Ready up'),ready)+section(t('比赛暂停','Timeouts'),out)+section(t('指令提醒','Reminders'),reminders)+'</div>'
 }
 function dcPage(){
  let o=p.common.opt,selection={mode:!o.auto_abort?'off':o.percentage?(o.abort_seconds?'both':'ratio'):'time'}
  let v=selection.mode
  o.abort_count??=1
  return line(t('掉线时执行 !mp abort','Disconnect · !mp abort'),choice(selection,'mode',{time:t('秒数','Time'),ratio:t('掉血时长占比','% of hit length'),both:t('取较早者','Whichever comes first'),off:t('仅提醒','Notify referee only')},()=>{let k=selection.mode;o.auto_abort=k!='off';o.percentage=['ratio','both'].includes(k)?15:0;o.abort_seconds=k=='ratio'?0:30;refresh()}))+
- (v!='off'?line(t('从开图算起','From map start'),row((v!='ratio'?slim(o,'abort_seconds',t('秒','Seconds')):'')+(v!='time'?slim(o,'percentage','%'):'')),o.percentage?t('按掉血时间计算需要 OAuth','OAuth required for hit length'):''):'')+
- (v!='off'?line(p.size===1?t('每人每场自动 abort 次数','Auto-aborts per player per match'):t('每队每场自动 abort 次数','Auto-aborts per team per match'),slim(o,'abort_count',t('次','Limit'))):'')
+ (v!='off'?line(t('从开图算起','From map start'),row((v!='ratio'?measured(o,'abort_seconds',t('秒','sec')):'')+(v!='time'?measured(o,'percentage','%'):'')),o.percentage?t('按掉血时间计算需要 OAuth','OAuth required for hit length'):''):'')+
+ (v!='off'?line(p.size===1?t('每人每场自动 abort 次数','Auto-aborts per player per match'):t('每队每场自动 abort 次数','Auto-aborts per team per match'),measured(o,'abort_count',t('次','max'))):'')
 }
 function gameTitle(m){
  if(p.stages.find(v=>v.sid===m.sid)?.q)return 'Lobby '+m.room
@@ -137,9 +145,9 @@ function matchList(){
  html+='<div class="scheduleGroup">'+(allStages?'<h3 class="matchStage">'+E(stageLabel(s))+'<span>'+list.length+'</span></h3>':'')
  html+=list.map((m,i)=>{
  const result=db.played?.find(v=>v.id===m.id&&v.profile===p.id),room=roomFor(m)
- let actions=room?B(t('返回比赛','Match desk'),()=>switchRoom(room.key),'small'):result?badge(s.q?t('结束','Done'):result.wins.red+' – '+result.wins.blue):B(t('安排 / 开赛 →','Open →'),()=>chooseGame(m),'small')
+ let actions=room?B(t('返回','Return'),()=>switchRoom(room.key),'small'):result?badge(s.q?t('结束','Done'):result.wins.red+' – '+result.wins.blue):B(t('进入','Open'),()=>chooseGame(m),'small')
  const label=String(i+1).padStart(2,'0')+'　'+gameTitle(m)
- return line(label,row(B('JSON',()=>exchangeGame(m,s),'plain small')+actions+(room?'':B(t('删除','Delete'),()=>removeGame(m,label),'plain small delete-game'))),m.scheduled?m.date+' '+m.time+' '+m.tz:t('未指定开赛时间','Unscheduled'))
+ return line(label,row(B('JSON',()=>exchangeGame(m,s),'plain small matchJson')+'<span class="matchOutcome">'+actions+'</span>'+(room?'':B(t('删除','Delete'),()=>removeGame(m,label),'plain small delete-game')),'matchTools'),m.scheduled?m.date+' '+m.time+' '+m.tz:t('未指定开赛时间','Unscheduled'))
  }).join('')+'</div>'
  }
  return html+'</div>'
