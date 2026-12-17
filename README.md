@@ -2,15 +2,15 @@
 
 [下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.2/AutoRef-Beta-v1.2.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.2)
 
-> beta v1.2 · Windows x64 · Pre-release。支持资格赛和正赛。建议赛前用实际规则演练一场，比赛期间由裁判值守。
+> beta v1.2 · Windows x64 · Pre-release。支持资格赛和正赛。建议赛前用实际规则演练一场，因为还在 beta 阶段，比赛期间目前还需要裁判值守。
 
-AutoRef 是 Windows 上的 osu! 赛事裁判工具。使用裁判自己的 IRC 账号，管理赛事档案、图池、场次、选手到场、资格赛补图和正赛 BP 与计分。支持中文与英文。
+AutoRef 是 Windows 上的 osu! 赛事裁判工具。使用裁判自己的 IRC 账号，管理赛事档案、图池、场次、选手到场、资格赛补图和正赛 Ban / Pick 与计分。支持中文与英文。
 
 ## 首次使用与资格赛
 
 1. 将 AutoRef-Beta-v1.2.exe 放入可写目录。需要 Windows 10/11 x64 和 Edge WebView2。升级前先备份同目录的 RefData7，再把新版放在旧版旁边。不要让两个实例同时控房。
 2. 用游戏名和 IRC 密码登录。可在设置中添加 osu! OAuth Client ID 和 Client Secret 以核对 MP 历史。记住的登录凭据保存在 Windows 凭据管理器。
-3. 创建赛事，加入 Qualifiers，按 Mod 每行粘贴一个谱面 ID。新建场次，检查时区、开赛时间、名单和自动加入设置。纯数字游戏名用 @970，数字 UID 用 #970。
+3. 创建赛事，加入 Qualifiers，按 Mod 每行粘贴一个谱面 ID。新建场次，检查时区、开赛时间、名单和自动加入设置。纯数字游戏名用 @123，数字 UID 用 #123。
 4. 选手缺席时，点「缺员开赛」分别设置等待、暂时跳过或本场不再等待。选手归队后重新核验。仅本图强开会跳过 Ready，请谨慎操作。准备超时默认等待裁判。
 5. 选手可输入 !timeout 或 !ref。人工接管会停止新的自动操作，已提交给 Bancho 的开赛倒计时仍可能继续。人工比赛后先核对 MP 或手动校准进度。补图按图合并，未到者排尾重试一次。
 
@@ -55,5 +55,3 @@ python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
 .\dist\AutoRef-Beta-v1.2.exe --self-test
 ```
-
-自测使用临时目录和模拟对局。请勿提交 RefData7 或真实比赛日志。后续修复使用 v1.2.x，功能更新使用 v1.3 等次版本号。
