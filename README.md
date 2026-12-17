@@ -1,5 +1,7 @@
 # AutoRef · beta v1.2
 
+THIS IS BASICALLY VIBE CODED
+
 [下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.2/AutoRef-Beta-v1.2.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.2)
 
 > beta v1.2 · Windows x64 · Pre-release。支持资格赛和正赛。建议赛前用实际规则演练一场，因为还在 beta 阶段，比赛期间目前还需要裁判值守。
