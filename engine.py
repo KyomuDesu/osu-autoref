@@ -886,7 +886,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             side=next((t for t,ids in self.teams.items() if v["uid"] in ids),None)
             if self.c.get("team_mode")==0:v["team"]=side
             if not side or v["team"]!=side or v.get("missing"):return False
-            if key.startswith(("FM","TB")) and self.invalid_mod(v):return False
+            if key.startswith(("FM","TB")) and self.invalid_mod(v,key):return False
         for team in self.teams:
             group=[v for v in rows.values() if v["team"]==team]
             if len(group)!=self.c["size"]:return False
@@ -923,10 +923,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             else:self.send(problem)
         return True
 
-    def invalid_mod(self,v):
+    def invalid_mod(self,v,key=None):
+        if self.is_tb_show(key or self.s.get("key")):return None
         tokens=set(re.findall("[a-z]+",v.get("metadata","").lower()))
         invalid=tokens-set("team blue red host nofail nf hidden hd hardrock hr easy ez ezhd hdez hdhr none".split())
-        if self.show_relax(self.s.get("key"),v.get("metadata","")):invalid-=set(("relax","rx"))
         if invalid:return "/".join(sorted(invalid))
         if v.get("ez") and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):return "EZ"
 

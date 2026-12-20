@@ -735,11 +735,9 @@ class Desk(QualDesk,Simulation):
             if not r.snapshot:r.inspect("start")
             return self._state()
         if op=="manual_map":
-            from referee import MODS
             code=d["code"]
             check(s.get("manual") and not s.get("readonly") and code in r.pool and s["phase"] not in ("starting","playing","aborting") and s.get("room_view",{}).get("status") not in ("playing","starting"),"请在局间人工接管后切图 / Only between maps")
-            mod=MODS[code[:2]]
-            mods=(["NF"] if r.c["no_fail"] else [])+([mod] if mod else [])
+            mods=r.mods(code)
             seconds=r.opt["tb_seconds"] if code=="TB" else r.c["ready_seconds"]
             cmds=["!mp map "+str(r.pool[code])+" 0","!mp mods "+(" ".join(mods) or "None")]
             if seconds:cmds.append(f"!mp timer {seconds}")

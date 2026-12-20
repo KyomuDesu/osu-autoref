@@ -28,15 +28,32 @@ class RoomSync(unittest.TestCase):
                      "Slot 2  Ready   https://osu.ppy.sh/u/201 Two  [Team Blue / "+blue+"]"]:
             self.event(line)
 
-    def test_relax_only_in_tb_show(self):
-        for show,mods,start in [(True,"Relax",True),(True,"RX, Hidden",True),
-                                (True,"Relax, Flashlight",False),(False,"NoFail, Relax",False)]:
-            with self.subTest(show=show,mods=mods):
+    def test_tb_show_free_mods(self):
+        for mods in ("Autopilot","AP","Relax","RX, Hidden","Relax, Flashlight","Easy","SpunOut","SuddenDeath","FutureMod","None"):
+            with self.subTest(mods=mods):
                 self.setUp()
-                self.s["tb_show"]=show
+                self.s["tb_show"]=True
+                self.r.opt["allow_ez"]=False
                 self.r.select("TB")
-                self.settings(red=mods,beat=self.r.pool["TB"])
-                self.assertEqual("!mp start 5" in self.out,start)
+                self.assertIn("!mp mods Freemod",self.out)
+                self.settings(red=mods,blue="AP, HardRock",beat=self.r.pool["TB"])
+                self.assertIn("!mp start 5",self.out)
+
+    def test_tb_show_room_checks(self):
+        for change in [dict(beat="100014"),dict(score="Score"),dict(mods="None")]:
+            self.setUp()
+            self.s["tb_show"]=True
+            self.r.select("TB")
+            self.settings(**{"beat":self.r.pool["TB"],"red":"AP",**change})
+            self.assertNotIn("!mp start 5",self.out)
+
+    def test_competitive_mod_checks(self):
+        for key in ("TB","FM1"):
+            for mod in ("Relax","Autopilot","AP","RX","Flashlight"):
+                self.setUp()
+                self.r.select(key)
+                self.settings(red="NoFail, "+mod,beat=self.r.pool[key])
+                self.assertNotIn("!mp start 5",self.out)
 
     def test_local_nf(self):
         self.settings()

@@ -249,8 +249,13 @@ class Ref:
         self.send(f"{turn} captain: {action} <code> | " + " ".join(k for k in self.pool if k != "TB" and k not in s["used"]))
         self.timer("draft_seconds")
 
-    def mods(self):
-        mod = MODS[self.s["key"][:2]]
+    def is_tb_show(self,key):
+        return not self.q and key=="TB" and bool(self.s.get("tb_show"))
+
+    def mods(self,key=None):
+        key=key or self.s["key"]
+        if self.is_tb_show(key):return ["Freemod"]
+        mod = MODS[key[:2]]
         return (["NF"] if self.c["no_fail"] else []) + ([mod] if mod else [])
 
     def select(self, k):
@@ -285,7 +290,7 @@ class Ref:
             a["count"] = int(msg[9:])
         elif m := re.fullmatch(r"Slot +\d+ +(Not Ready|Ready|No Map|Playing|Finished|Complete) +https://osu\.ppy\.sh/(?:u|users)/(\d+) +(.+)", msg):
             name, meta = m[3].strip(), ""
-            tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|Hard Rock|DoubleTime|HalfTime|Nightcore|Flashlight|SuddenDeath|Perfect|SpunOut|Relax|RX|EZ|HD|HR|DT|FL|HT|NF|NC|SD|SO|PF)(.+)\]$", name, re.I)
+            tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|Hard Rock|DoubleTime|HalfTime|Nightcore|Flashlight|SuddenDeath|Perfect|SpunOut|Relax|RX|Autopilot|AP|EZ|HD|HR|DT|FL|HT|NF|NC|SD|SO|PF)(.+)\]$", name, re.I)
             if tag:
                 name, meta = name[:tag.start()], re.sub(r"Hard Rock","HardRock",tag[1],flags=re.I)
             team = re.search(r"Team (Red|Blue)", meta)
@@ -297,10 +302,6 @@ class Ref:
             if a["purpose"]=="finish_watch":self.finish_watch.receive(self,a)
             else:self.verify(a)
 
-    def show_relax(self,key,metadata):
-        return (not self.q and key=="TB" and self.s.get("tb_show")
-                and re.search(r"\b(?:relax|rx)\b",metadata,re.I))
-
     def differences(self,a,key=None):
         key=key or self.s["key"]
         zh=self.c.get("lang")=="zh"
@@ -308,7 +309,7 @@ class Ref:
         score=["score","accuracy","combo","scorev2"][self.c.get("score",3)]
         rule=f"teammode:{mode},wincondition:{score}"
         mod=MODS[key[:2]]
-        expected=set(filter(None,[mod,"NF" if self.c["no_fail"] else ""]))
+        expected=set(self.mods(key))
         actual=set(a.get("mods",()))
         errors=[]
         unknown="未确认" if zh else "unknown"
@@ -316,12 +317,14 @@ class Ref:
             errors.append(f"{label} · {want} / "+("实际 " if zh else "actual ")+str(got or unknown))
         if a.get("id")!=self.pool[key]:detail(key,self.pool[key],a.get("id"))
         if rule!=a.get("mode"):detail("Mode",rule,a.get("mode"))
+        if self.is_tb_show(key):
+            if "Freemod" not in actual:detail("Mods","Freemod"," ".join(sorted(actual)))
+            return errors
         if mod=="Freemod" and "NF" in expected and "NF" not in actual and "Freemod" in actual:
             rows=a["rows"]
             if not rows:detail("NF","NoFail",None)
             for name,row in rows.items():
                 meta=row.get("metadata","")
-                if self.show_relax(key,meta):continue
                 if not re.search(r"\b(?:nofail|nf)\b",meta,re.I):
                     detail(row.get("display",name),"NF",meta)
             expected.discard("NF")
