@@ -136,7 +136,7 @@ async function refreshUpdate(mode='status'){
  try{info=await api('app_update',{mode})}catch{info={state:'failed'}}
  if(!el.isConnected)return
  const v=info.version?'v'+info.version:''
- const labels={idle:'',current:t('已是最新版本','Up to date'),checking:t('正在检查…','Checking…'),downloading:t('正在下载 ','Downloading ')+v,ready:v+t(' 已就绪，退出后备份并安装',' ready. Backup and install on exit.'),available:t('发现新版 ','Available: ')+v,source:t('发现新版 ','Available: ')+v,failed:t('更新未完成，请检查网络或目录权限','Update failed. Check the network and folder permissions.')}
+ const labels={idle:'',current:t('已是最新版本','Up to date'),checking:t('正在检查…','Checking…'),downloading:t('正在下载 ','Downloading ')+v,ready:v+t(' 已就绪，退出后安装并重启',' ready. Install and restart on exit.'),available:t('发现新版 ','Available: ')+v,source:t('发现新版 ','Available: ')+v,failed:t('更新未完成，请检查网络或目录权限','Update failed. Check the network and folder permissions.')}
  label.textContent=labels[info.state]||labels.idle
  const pending=['checking','downloading'].includes(info.state)
  btn.disabled=pending||info.state==='ready'
@@ -152,7 +152,7 @@ function updateControls(){
   await api('app_update',{mode:enabled?'disable':'auto'})
   draw(true)
  })+'])"><span></span></button>'
- return line(t('自动更新','Automatic updates'),toggle,t('启动时检查，退出时备份并安装。','Check on startup. Back up and install on exit.'))+
+ return line(t('自动更新','Automatic updates'),toggle,t('启动时检查，退出时备份并安装，更新后自动重启。','Check on startup. Back up, install and restart on update.'))+
  '<div id="versionCheck" class="setting"><div><strong>AutoRef · Beta v'+appVersion+'</strong><small></small></div><button class="small" disabled>'+t('检查更新','Check for updates')+'</button></div>'
 }
 function settingsScreen(){

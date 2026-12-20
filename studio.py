@@ -1016,6 +1016,9 @@ if __name__=="__main__":
             (DATA.parent/"studio-seven-report.json" if not getattr(sys,"frozen",False) else Path(sys.executable).with_suffix(".smoke.txt")).write_text(json.dumps(report,ensure_ascii=False),"utf8")
             window.destroy()
     if not testing:
+        from app_update import normalize_installed_name
+        if desk.root.updater.enabled:
+            desk.root.updater.exe=normalize_installed_name(desk.root.updater.exe)
         try:
             if desk.root._do("preferences",{}).get("autoUpdate",True):desk.root.updater.action("auto")
         except (ValueError,OSError,AttributeError):pass

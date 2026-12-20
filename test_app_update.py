@@ -34,20 +34,56 @@ class Updates(unittest.TestCase):
         self.assertFalse(u.stage.exists())
         self.assertEqual((self.data/"profiles.json").read_text(),"[]")
 
-    @unittest.skipUnless(os.name=="nt","Windows")
-    def test_backup_and_replace(self):
-        target=self.root/"old sample.txt"
-        target.write_bytes(b"old")
+    def test_filenames(self):
+        with self.assertRaises(ValueError):a.release_path(self.root/"a.exe","1.4/other")
+        old=self.root/"AutoRef-Beta-v1.3.exe"
+        old.write_bytes(b"old")
+        current=a.release_path(old,a.VERSION)
+        current.write_bytes(b"other")
+        self.assertEqual(a.normalize_installed_name(old),old)
+        self.assertEqual(current.read_bytes(),b"other")
+        current.unlink()
+        self.assertEqual(a.normalize_installed_name(old),current)
+        self.assertEqual(current.read_bytes(),b"old")
+
+    def install(self,payload,corrupt=False):
+        old=self.root/"old sample.exe"
+        old.write_bytes(b"old")
         staged=self.root/"test.part"
-        staged.write_bytes(self.payload)
+        staged.write_bytes(payload)
         saved=a.backup(self.data)
-        error=self.root/"error"
-        env=dict(os.environ,AR_EXE=str(target),AR_HASH=self.item["sha"],AR_STAGE=str(staged),AR_OLD=str(saved/target.name),AR_ERROR=str(error))
-        args=["powershell.exe","-NoProfile","-NonInteractive","-Command",a.REPLACE]
-        self.assertEqual(subprocess.run(args,env=env,timeout=10,creationflags=subprocess.CREATE_NO_WINDOW).returncode,0)
-        self.assertEqual(target.read_bytes(),self.payload)
-        self.assertEqual((saved/target.name).read_bytes(),b"old")
+        target=a.release_path(old,"1.3.1")
+        env=dict(os.environ,AR_PID="2147483647",AR_TARGET=str(target),AR_EXE=str(old),
+                 AR_HASH=hashlib.sha256(payload).hexdigest(),AR_STAGE=str(staged),
+                 AR_OLD=str(saved/old.name),AR_ERROR=str(self.root/"error"))
+        if corrupt:staged.write_bytes(b"changed")
+        result=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-Command",a.REPLACE],
+            env=env,timeout=15,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        return result,old,target,saved
+
+    @unittest.skipUnless(os.name=="nt","Windows")
+    def test_backup_and_restart(self):
+        payload=(Path(os.environ["SystemRoot"])/"System32"/"whoami.exe").read_bytes()
+        result,old,target,saved=self.install(payload)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue(result.stdout.strip())
+        self.assertEqual(target.read_bytes(),payload)
+        self.assertFalse(old.exists())
+        self.assertEqual((saved/old.name).read_bytes(),b"old")
         self.assertEqual((saved/"RefData7"/"profiles.json").read_text(),"[]")
-        staged.write_bytes(b"changed")
-        self.assertNotEqual(subprocess.run(args,env=env,timeout=10,creationflags=subprocess.CREATE_NO_WINDOW).returncode,0)
-        self.assertEqual(target.read_bytes(),self.payload)
+
+    @unittest.skipUnless(os.name=="nt","Windows")
+    def test_failed_launch_restores_old(self):
+        for corrupt in (True,False):
+            result,old,target,_=self.install(self.payload,corrupt)
+            self.assertNotEqual(result.returncode,0)
+            self.assertEqual(old.read_bytes(),b"old")
+            self.assertFalse(target.exists())
+
+    @unittest.skipUnless(os.name=="nt","Windows")
+    def test_destination_conflict(self):
+        a.release_path(self.root/"a.exe","1.3.1").write_bytes(b"other")
+        result,old,target,_=self.install(self.payload)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(old.read_bytes(),b"old")
+        self.assertEqual(target.read_bytes(),b"other")

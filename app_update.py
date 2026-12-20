@@ -66,23 +66,69 @@ def backup(data):
     shutil.copytree(data,target/data.name)
     return target
 
-# Wait until the PyInstaller parent releases the running executable.
+def release_path(exe,v):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?",v):raise ValueError("Invalid version")
+    return exe.with_name(f"AutoRef-Beta-v{v}.exe")
+
+def normalize_installed_name(exe):
+    # Older updaters kept the previous release's filename.
+    m=re.fullmatch(r"AutoRef-Beta-v(\d+\.\d+(?:\.\d+)?)\.exe",exe.name,re.I)
+    if m and version(m[1])<version(VERSION):
+        target=release_path(exe,VERSION)
+        try:
+            if not target.exists():return exe.rename(target)
+        except OSError:pass
+    return exe
+
+# The frozen application exits before its independent installer launches the new build.
 REPLACE=r"""
 $ErrorActionPreference='Stop'
+$old=$env:AR_EXE
+$backup=$env:AR_OLD
+$target=$env:AR_TARGET
+$file=$env:AR_STAGE
+$moved=$false
+$installed=$false
+function Confirm-AutoRefDigest($path) {
+    $sha=[System.Security.Cryptography.SHA256]::Create()
+    $stream=[System.IO.File]::OpenRead($path)
+    try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+    finally { $stream.Dispose();$sha.Dispose() }
+    if ($hash -ne $env:AR_HASH) {throw 'Checksum mismatch'}
+}
 try {
-    $file=$env:AR_STAGE
-    $target=$env:AR_EXE
+    $owner=Get-Process -Id ([int]$env:AR_PID) -ErrorAction SilentlyContinue
+    if ($owner -and !$owner.WaitForExit(30000)) {throw 'Still running'}
+    Confirm-AutoRefDigest $file
+    $existing=($target -ne $old -and [IO.File]::Exists($target))
+    if ($existing) {Confirm-AutoRefDigest $target}
     for ($i=0; $i -lt 80; $i++) {
-        $sha=[System.Security.Cryptography.SHA256]::Create()
-        $stream=[System.IO.File]::OpenRead($file)
-        try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
-        finally { $stream.Dispose();$sha.Dispose() }
-        if ($hash -ne $env:AR_HASH) {throw 'Checksum mismatch'}
-        try { [System.IO.File]::Replace($file,$target,$env:AR_OLD);exit 0 }
+        try { [IO.File]::Move($old,$backup);$moved=$true;break }
         catch [System.IO.IOException] {[System.Threading.Thread]::Sleep(250)}
     }
-    throw 'File in use'
-} catch { [System.IO.File]::WriteAllText($env:AR_ERROR,'failed');exit 1 }
+    if (!$moved) {throw 'File in use'}
+    if (!$existing) {
+        [IO.File]::Move($file,$target)
+        $installed=$true
+    }
+    Confirm-AutoRefDigest $target
+    $start=New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName=$target
+    $start.WorkingDirectory=[IO.Path]::GetDirectoryName($target)
+    $start.UseShellExecute=$false
+    foreach ($name in 'AR_PID','AR_EXE','AR_STAGE','AR_TARGET','AR_HASH','AR_OLD','AR_ERROR') {
+        $start.EnvironmentVariables.Remove($name)
+    }
+    $process=[Diagnostics.Process]::Start($start)
+    if (!$process) {throw 'Launch failed'}
+    if ($existing) {[IO.File]::Delete($file)}
+    exit 0
+} catch {
+    [IO.File]::WriteAllText($env:AR_ERROR,'failed')
+    if ($installed) {[IO.File]::Move($target,$file)}
+    if ($moved) {[IO.File]::Move($backup,$old)}
+    exit 1
+}
 """
 
 class Updater:
@@ -155,7 +201,9 @@ class Updater:
                     return
                 saved=backup(self.data)
                 ps=Path(os.environ["SystemRoot"])/"System32/WindowsPowerShell/v1.0/powershell.exe"
-                env=dict(os.environ,AR_OLD=str(saved/self.exe.name),AR_EXE=str(self.exe),AR_STAGE=str(self.stage),AR_HASH=self.item["sha"],AR_ERROR=str(self.error))
+                target=release_path(self.exe,self.item["version"])
+                env=dict(os.environ,AR_PID=str(os.getpid()),AR_TARGET=str(target),
+                         PYINSTALLER_RESET_ENVIRONMENT="1",AR_OLD=str(saved/self.exe.name),AR_EXE=str(self.exe),AR_STAGE=str(self.stage),AR_HASH=self.item["sha"],AR_ERROR=str(self.error))
                 subprocess.Popen([str(ps),"-NoProfile","-NonInteractive","-Command",REPLACE],env=env,creationflags=subprocess.CREATE_NO_WINDOW)
             except Exception:
                 self.error.write_text("failed")
