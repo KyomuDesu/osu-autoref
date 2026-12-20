@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 REPO="KyomuDesu/osu-autoref"
 API="https://api.github.com/repos/"+REPO+"/releases?per_page=30"
-VERSION="1.3"
+VERSION="1.3.1"
 LIMIT=200*1024*1024
 
 def version(s):

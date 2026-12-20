@@ -17,7 +17,7 @@ html[lang=zh] td select{width:52px}td button.small{min-height:34px}aside button:
 .pool-edit{display:flex;align-items:flex-start;gap:12px;margin-top:19px}
 .pool-box{min-width:0;flex:1}.pool-box span{display:flex;align-items:center;justify-content:space-between;padding:0 4px 7px}
 .pool-box small{font-size:12px;color:#63787c}.pool-box textarea,.pool-box input{display:block;width:100%;border-radius:9px;font:600 15px/29px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;padding:7px 3px;background:#fcfdfd;text-align:center}
-.pool-box textarea{min-height:132px;resize:vertical;white-space:pre;scrollbar-width:thin}
+.pool-box textarea{min-height:190px;resize:vertical;white-space:pre;scrollbar-width:thin}
 .pool-box [aria-invalid=true]{border-color:#bd423b}.pool-box:focus-within strong{color:#007565}
 @media(max-width:1040px){.pool-edit{gap:7px}.pool-box textarea,.pool-box input{font-size:14px}}
 
@@ -254,6 +254,7 @@ dialog.repoDialog{width:min(460px,90vw);padding:30px;border-radius:20px}
 button:active{transition-duration:.18s}
 @media(prefers-reduced-motion:reduce){button{transition:none}}
 section.ruleBlock{height:auto;flex:none}
+.partTools .mapWeightButton{margin-left:auto}
 .partTools,.repoBar{gap:8px;margin:10px 0 18px}
 .syncOption{padding:13px 0;border-bottom:1px solid var(--line)}
 .repoBar{justify-content:flex-end}

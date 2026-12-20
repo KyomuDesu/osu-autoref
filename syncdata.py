@@ -28,7 +28,7 @@ def encode(p):
 
 def digest(p):return hashlib.sha256(encode(clean(p))).hexdigest()
 
-VERSION="1.3"
+VERSION="1.3.1"
 PARTS=("games","pools","rules")
 POOL={"pool","lists","factors","hdFactors","qualFM","ez"}
 ROSTER={"room","rosters","red","blue","redName","blueName","mult","fixtures","entries","active"}

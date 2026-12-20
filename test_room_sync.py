@@ -28,6 +28,16 @@ class RoomSync(unittest.TestCase):
                      "Slot 2  Ready   https://osu.ppy.sh/u/201 Two  [Team Blue / "+blue+"]"]:
             self.event(line)
 
+    def test_relax_only_in_tb_show(self):
+        for show,mods,start in [(True,"Relax",True),(True,"RX, Hidden",True),
+                                (True,"Relax, Flashlight",False),(False,"NoFail, Relax",False)]:
+            with self.subTest(show=show,mods=mods):
+                self.setUp()
+                self.s["tb_show"]=show
+                self.r.select("TB")
+                self.settings(red=mods,beat=self.r.pool["TB"])
+                self.assertEqual("!mp start 5" in self.out,start)
+
     def test_local_nf(self):
         self.settings()
         self.settings()

@@ -285,7 +285,7 @@ class Ref:
             a["count"] = int(msg[9:])
         elif m := re.fullmatch(r"Slot +\d+ +(Not Ready|Ready|No Map|Playing|Finished|Complete) +https://osu\.ppy\.sh/(?:u|users)/(\d+) +(.+)", msg):
             name, meta = m[3].strip(), ""
-            tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|Hard Rock|DoubleTime|HalfTime|Nightcore|Flashlight|SuddenDeath|Perfect|SpunOut|Relax|EZ|HD|HR|DT|FL|HT|NF|NC|SD|SO|PF)(.+)\]$", name, re.I)
+            tag = re.search(r" +\[(?=Team |Host|Easy|NoFail|Hidden|HardRock|Hard Rock|DoubleTime|HalfTime|Nightcore|Flashlight|SuddenDeath|Perfect|SpunOut|Relax|RX|EZ|HD|HR|DT|FL|HT|NF|NC|SD|SO|PF)(.+)\]$", name, re.I)
             if tag:
                 name, meta = name[:tag.start()], re.sub(r"Hard Rock","HardRock",tag[1],flags=re.I)
             team = re.search(r"Team (Red|Blue)", meta)
@@ -296,6 +296,10 @@ class Ref:
             self.snapshot = None
             if a["purpose"]=="finish_watch":self.finish_watch.receive(self,a)
             else:self.verify(a)
+
+    def show_relax(self,key,metadata):
+        return (not self.q and key=="TB" and self.s.get("tb_show")
+                and re.search(r"\b(?:relax|rx)\b",metadata,re.I))
 
     def differences(self,a,key=None):
         key=key or self.s["key"]
@@ -317,6 +321,7 @@ class Ref:
             if not rows:detail("NF","NoFail",None)
             for name,row in rows.items():
                 meta=row.get("metadata","")
+                if self.show_relax(key,meta):continue
                 if not re.search(r"\b(?:nofail|nf)\b",meta,re.I):
                     detail(row.get("display",name),"NF",meta)
             expected.discard("NF")

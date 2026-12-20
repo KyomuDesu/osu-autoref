@@ -48,7 +48,7 @@ function rulesPage(){
 }
 function poolPage(details){
  let o=p.common.opt
- const weighted=s=>/\[FM\]\s*\d/.test(s.pool)||p.common.tbWeight&&!s.q&&/\[TB\]\s*\d/.test(s.pool)
+ const weighted=hasWeightedMaps
  let out=details?row(p.stages.map((v,i)=>weighted(v)?B(stageLabel(v),()=>changeStage(i),i===j?'small active':'plain small'):'').join(''),'stageTabs'):stageTabs()
  if(details){
   let rows=[],num={},key=''
@@ -65,12 +65,9 @@ function poolPage(details){
   }
   return out+rows.join('')
  }
- out+=exchangeBar('pool')+poolEditor()
- if(weighted(g)){
-  let saved=db.profiles.some(x=>x.id===p.id)
-  if(o.allow_ez&&p.common.perMap&&saved&&g.pool&&g.pool!='!invalid')out+=line(t('单图倍率','Per-map multipliers'),B(t('查看谱面列表 →','View maps →'),()=>navigate(10),'small'))
- }
- return out
+ const customize=o.allow_ez&&p.common.perMap&&db.profiles.some(x=>x.id===p.id)
+ const button=customize?B(t('自定义单图倍率','Customize map multipliers'),()=>navigate(10),'small mapWeightButton'):''
+ return out+exchangeBar('pool',weighted(g)?button:button.replace('<button ','<button hidden '))+poolEditor()
 }
 function measured(obj,key,unit){
  return slim(obj,key).replace('class="field ','class="field measured ').replace('</label>','<span>'+E(unit)+'</span></label>')
@@ -279,9 +276,9 @@ function weightField(obj,k,mod,base){
  const idx=bind(el=>{el.nextElementSibling.textContent=label(el.value)})
  return field(obj,k,title,'decimal',label(obj[k])).replace('(this)"','(this);handlers['+idx+'](this)"')
 }
-function exchangeBar(kind){
+function exchangeBar(kind,extra=''){
  const title=kind==='pool'?t('图池','Mappool'):t('规则','Rules')
- return row(B(t('导入','Import ')+title+' JSON',()=>transferPart(kind,false),'small')+B(t('导出','Export ')+title+' JSON',()=>transferPart(kind,true),'plain small'),'partTools')
+ return row(B(t('导入','Import ')+title+' JSON',()=>transferPart(kind,false),'small')+B(t('导出','Export ')+title+' JSON',()=>transferPart(kind,true),'plain small')+extra,'partTools')
 }
 function transferPart(kind,out){
  const isPool=kind==='pool',d=$('dialog')

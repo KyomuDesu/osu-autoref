@@ -926,6 +926,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def invalid_mod(self,v):
         tokens=set(re.findall("[a-z]+",v.get("metadata","").lower()))
         invalid=tokens-set("team blue red host nofail nf hidden hd hardrock hr easy ez ezhd hdez hdhr none".split())
+        if self.show_relax(self.s.get("key"),v.get("metadata","")):invalid-=set(("relax","rx"))
         if invalid:return "/".join(sorted(invalid))
         if v.get("ez") and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):return "EZ"
 

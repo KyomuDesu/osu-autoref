@@ -80,6 +80,9 @@ function readLists(lists,q){
 function listValues(matrix,q){
  return Object.fromEntries(columnsFor(q).map((k,c)=>[k,matrix.map(r=>r[c]).filter(Boolean).join('\n')]))
 }
+function hasWeightedMaps(stage){
+ return /\[FM\]\s*\d/.test(stage.pool)||!!p.common.tbWeight&&!stage.q&&/\[TB\]\s*\d/.test(stage.pool)
+}
 function poolEditor(){
  const mods=columnsFor(g.q)
  if(!g.lists){
@@ -108,6 +111,8 @@ function poolEditor(){
    $('#poolStatus').className='chip ban'
    el.setAttribute('aria-invalid','true')
   }
+  const weights=$('.mapWeightButton')
+  if(weights)weights.hidden=!hasWeightedMaps(g)
  }
  function onPaste(ev){
   selected=ev.target.dataset.mod
@@ -139,7 +144,7 @@ function poolEditor(){
  function box(k){
   let single=k=="TB"
   const attrs=' id="mapList'+k+'" data-mod="'+k+'" aria-label="'+k+'" inputmode="numeric" autocomplete="off" spellcheck="false" oninput="handlers['+bind(change)+'](this)" onpaste="handlers['+bind(onPaste)+'](event)"'
-  const input=single?'<input '+attrs+' value="'+E(g.lists[k])+'">':'<textarea rows="4" '+attrs+'>'+E(g.lists[k])+'</textarea>'
+  const input=single?'<input '+attrs+' value="'+E(g.lists[k])+'">':'<textarea rows="6" '+attrs+'>'+E(g.lists[k])+'</textarea>'
   return '<label class="pool-box"><span><strong>'+k+'</strong><small id="modCount'+k+'">'+idLines(g.lists[k]).length+'</small></span>'+input+'</label>'
  }
  return card('','<div class="between"><span id="poolStatus" class="chip">'+E(poolStatus())+'</span></div>'+
