@@ -33,7 +33,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='AutoRef-Beta-v1.3.1',
+    name='AutoRef-Beta-v1.3.2',
     icon='AutoRef.ico',
     debug=False,
     bootloader_ignore_signals=False,

@@ -370,7 +370,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='1.3.1'
+const appVersion='1.3.2'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{

@@ -1,7 +1,8 @@
-# AutoRef · beta v1.3.1
+# AutoRef · beta v1.3.2
 
 Windows x64 · Pre-release
 
+- 修正更新版本号，1.3.1 可通过「设置」中的「检查更新」获取新版。
 - 赛事库支持分页和跨页拖动排序。调整了赛事设置、数字输入框和弹窗布局。
 - 修复跨阶段查看单图倍率时入口消失的问题。
 - 裁判端的掉线、补图和成绩核对等提示跟随界面语言，房间播报语言独立设置。
@@ -12,4 +13,4 @@ Windows x64 · Pre-release
 - 图池输入框由 4 行增加到 6 行，TB 仍为单行。
 - 「自定义单图倍率」移至图池 JSON 工具栏右侧，移除原来的「查看谱面列表」入口。
 
-[使用说明](https://github.com/KyomuDesu/osu-autoref/blob/beta-v1.3.1/README.md) · [反馈问题](https://github.com/KyomuDesu/osu-autoref/issues)
+[使用说明](https://github.com/KyomuDesu/osu-autoref/blob/beta-v1.3.2/README.md) · [反馈问题](https://github.com/KyomuDesu/osu-autoref/issues)

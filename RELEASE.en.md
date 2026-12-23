@@ -1,3 +1,4 @@
+- Corrected the release version so users on 1.3.1 can get this update from Settings → Check for updates.
 - Browse tournaments by page and drag across pages to reorder them. Updated settings, number fields and dialog layouts.
 - Fixed the missing map multiplier shortcut when switching stages.
 - Disconnect, make-up and score review alerts follow the interface language independently of room announcements.
