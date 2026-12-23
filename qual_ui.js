@@ -18,18 +18,18 @@ function qualifierBoard(phase,left,slots){
  }).join('')
  let body=head.slice(0,-6)+'<div class="qstrip">'+strip+'</div></div>'
  const blocked=s.error||s.call||live.failure||s.reason||s.block||''
- if(blocked&&!s.closed)body+='<div role="alert" class="qalert">'+E(blocked)+(s.requests?.length>1?' · '+E(s.requests.slice(1).join(' / ')):'')+'</div>'
+ if(blocked&&!s.closed)body+='<div role="alert" class="qalert">'+E(deskText(blocked))+(s.requests?.length>1?' · '+E(s.requests.slice(1).map(deskText).join(' / ')):'')+'</div>'
  if(s.pm_failure)body+='<div class="qalert">'+E(t('私聊未送达 · ','PM failed · ')+s.pm_failure)+'</div>'
  if(live.map)body+='<div class="qmeta">'+E(t('房间谱面','Room map')+'　'+(live.code||live.map)+' · '+(live.mods||'—')+'　'+(live.status=='playing'?t('比赛中','Playing'):''))+'</div>'
  if(s.closed)return body
- if(s.scanError)body+='<div class="qalert">'+E(s.scanError)+'</div>'
+ if(s.scanError)body+='<div class="qalert">'+E(deskText(s.scanError))+'</div>'
  if(s.manual&&!s.makeup&&['starting','playing'].includes(live.status)){
   body+=note(t('本局进行中，结束后可校准进度。','Progress can be adjusted after this map finishes.'))
  }else if(s.manual&&!state.demo&&!s.makeup&&!(auth.client&&auth.secret)){
   body+=note(t('未配置 OAuth，无法扫描 MP。可直接点「校准进度」。','MP scans need OAuth. Use Sync progress without OAuth.'))
  }else if(s.needs_sync||s.manual&&state.scan?.state){
   const scan=state.scan||{}
-  const info=scan.state==='busy'?t('正在读取 MP 历史…','Reading MP history…'):scan.state==='ready'?t('MP 已完成 '+scan.count+' 张，待补 '+scan.pending+' 项','MP · '+scan.count+' completed · '+scan.pending+' pending'):scan.error||t('请核对断线期间的进度','Check room progress')
+  const info=scan.state==='busy'?t('正在读取 MP 历史…','Reading MP history…'):scan.state==='ready'?t('MP 已完成 '+scan.count+' 张，待补 '+scan.pending+' 项','MP · '+scan.count+' completed · '+scan.pending+' pending'):deskText(scan.error)||t('请核对断线期间的进度','Check room progress')
   body+='<div class="qalert">'+E(info)+'</div>'
  }
  const rowText=(label,values,cl='')=>values.length?'<div class="qline '+cl+'"><b>'+E(label)+'</b><div>'+values.map(v=>'<span>'+E(v)+'</span>').join('')+'</div></div>':''
@@ -97,9 +97,9 @@ function alertQualifier(){
  ring()
  if(first){
   const d=$('dialog')
-  d.innerHTML='<h2>'+t('需要裁判','Referee needed')+'</h2><p>'+E((s.channel||'')+' · '+(s.key||'')+'　'+reason)+'</p><footer>'+
+  d.innerHTML='<h2>'+t('需要裁判','Referee needed')+'</h2><p>'+E((s.channel||'')+' · '+(s.key||'')+'　'+deskText(reason))+'</p><footer>'+
    B(t('查看现场','View room'),()=>d.close())+
    (state.online&&!s.manual?B(t('人工接管','Take over'),()=>{d.close();return act('manual',{on:true,auth})},'primary'):'')+'</footer>'
   d.showModal()
- }else toast(reason)
+ }else toast(deskText(reason))
 }

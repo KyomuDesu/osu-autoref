@@ -10,7 +10,7 @@ function popIn(el){playMotion(el,[{opacity:.14},{opacity:1}],330)}
 function captureView(){
  let data=document.body.dataset
  const pane=$('main .rulePane')
- return {filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,rect:pane?.getBoundingClientRect(),selected:$('main .rulesNav .selected')?.getBoundingClientRect(),
+ return {filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:group.querySelector(".picked")?.getBoundingClientRect()})),selected:$('main .rulesNav .selected')?.getBoundingClientRect(),
   toggles:[...document.querySelectorAll('article .toggle')].map(e=>e.classList.contains('on')),
   pieces:[...document.querySelectorAll('.tracklist .placed')].map(e=>({name:e.textContent,rect:e.getBoundingClientRect()})),
   bar:$('.bar div')?.offsetWidth}
@@ -38,6 +38,9 @@ function animateView(before){
   if(before.bar)playMotion($('.bar div'),[{width:before.bar+'px'},{width:$('.bar div')?.offsetWidth+'px'}],440)
   return
  }
+ if(data.sid===before.sid)document.querySelectorAll('article .segments').forEach((group,i)=>{
+  if(before.groups[i]?.key===group.textContent)slideMarker(group.querySelector('.picked'),before.groups[i].rect)
+ })
  const list=$('main .matchRows')
  if(list&&before.filter!==list.dataset.filter){
   playMotion(list,[{opacity:.05},{opacity:1}],390)
@@ -70,31 +73,18 @@ function animateView(before){
 document.addEventListener('toggle',e=>{
  if(e.target.tagName==='DETAILS'&&e.target.open)for(const el of [...e.target.children].slice(1))popIn(el)
 },true)
+function slideMarker(tab,from){
+ if(!tab||!from)return
+ const to=tab.getBoundingClientRect(),dx=from.left-to.left
+ if(Math.abs(dx)<1||Math.abs(from.top-to.top)>4)return
+ const marker=document.createElement('i')
+ marker.setAttribute('aria-hidden','true')
+ tab.classList.add('sliding')
+ tab.append(marker)
+ marker.animate([{transform:'translateX('+dx+'px)',width:from.width+'px'},{transform:'translateX(0)',width:to.width+'px'}],{duration:180,easing:'ease-out'})
+}
 function slideRules(before){
- const incoming=$('main .rulePane'),outgoing=before.pane
- const dir=step>Number(before.page)?1:-1
- const rect=incoming.getBoundingClientRect(),duration=245
- const opts={duration,easing:'cubic-bezier(.24,.72,.25,1)'}
- document.querySelectorAll('.rulePaneLeaving').forEach(el=>el.remove())
- const layer=document.createElement('div')
- layer.className='rulePaneLeaving'
- layer.inert=true
- layer.setAttribute('aria-hidden','true')
- Object.assign(layer.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:Math.max(0,innerHeight-rect.top)+'px'})
- outgoing.getAnimations().forEach(a=>a.cancel())
- outgoing.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'))
- layer.append(outgoing);document.body.append(layer)
- setTimeout(()=>layer.remove(),195)
- outgoing.animate([{transform:'translateX(0)',opacity:1},{transform:'translateX('+(-dir*44)+'px)',opacity:0}],{duration:155,easing:'ease-out',fill:'forwards'}).finished.then(()=>layer.remove(),()=>layer.remove())
- incoming.animate([{transform:'translateX('+(dir*44)+'px)',opacity:.2},{transform:'translateX(0)',opacity:1}],opts)
- const tab=$('main .rulesNav .selected')
- if(tab&&before.selected){
-  const to=tab.getBoundingClientRect()
-  const marker=document.createElement('i')
-  marker.setAttribute('aria-hidden','true')
-  marker.style.cssText='position:absolute;inset:0;background:white;box-shadow:0 1px 4px #1738301c;border-radius:7px;z-index:-1;pointer-events:none;transform-origin:left'
-  tab.style.isolation='isolate';tab.style.background='transparent';tab.style.boxShadow='none'
-  tab.append(marker)
-  marker.animate([{transform:'translateX('+(before.selected.left-to.left)+'px) scaleX('+before.selected.width/to.width+')'},{transform:'none'}],opts)
- }
+ slideMarker($('main .rulesNav .selected'),before.selected)
+ const x=step>Number(before.page)?12:-12
+ $('main .rulePane').animate([{transform:'translateX('+x+'px)'},{transform:'translateX(0)'}],{duration:170,easing:'ease-out'})
 }

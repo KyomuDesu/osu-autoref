@@ -85,7 +85,12 @@ function draw(keep=false){
  // An open dialog still owns callbacks from the previous render.
  if(!$('dialog').open)handlers=[]
  if(p){initRounds(p);g=p.stages[j]}
- document.documentElement.lang=zh?'zh':'en'
+ const language=zh?'zh':'en'
+ if(document.documentElement.lang!==language){
+  for(const entry of notices.values()){clearTimeout(entry.timer);entry.el.remove()}
+  notices.clear()
+  document.documentElement.lang=language
+ }
  document.body.dataset.view=screen
  document.body.dataset.step=screen=='edit'?step:''
  let brand='<svg viewBox="0 0 32 32" width="29" height="29"><circle cx="16" cy="16" r="14" stroke="#18b99c" stroke-width="3" fill="none"/><path d="M2 17h8l4-8 5 14 4-9h7" stroke="#087763" stroke-width="3" fill="none"/></svg> AutoRef'
@@ -126,6 +131,43 @@ function preference(values){Object.assign(prefs,values);return api('preferences'
 function ring(){if((prefs.volume??50)>0)api('ring',{volume:prefs.volume??50}).catch(()=>{})}
 function previewVolume(v){prefs.volume=Number(v);clearTimeout(previewTimer);previewTimer=setTimeout(()=>{preference({volume:prefs.volume,sound:true});ring()},90)}
 let updateTimer
+function startupDialogs(){
+ const d=$('dialog')
+ if(state.s||d.open)return
+ if(!Object.hasOwn(prefs,'autoUpdate')){
+  d.innerHTML='<h2>'+t('自动更新','Automatic updates')+'</h2><p>'+t('更新前会自动备份当前程序和赛事数据。\n仅保留最近一次备份。','We recommend automatic updates. Before installation, AutoRef keeps one backup of your app and tournament data.')+'</p><label class="check"><input type="checkbox" checked>'+t('开启自动更新（推荐）','Enable automatic updates')+'</label><footer><button class="primary">'+t('确认','Confirm')+'</button></footer>'
+  d.querySelector('button').onclick=()=>run(async()=>{
+   const enabled=d.querySelector('input').checked
+   prefs=await api('preferences',{autoUpdate:enabled,...(db.existingData?{}:{notesSeen:appVersion})})
+   d.close()
+   if(enabled)await api('app_update',{mode:'auto'})
+   if(screen==='account')refresh()
+   if(prefs.notesSeen!==appVersion)showReleaseNotes()
+  })
+  d.showModal()
+ }else if(prefs.notesSeen!==appVersion)showReleaseNotes()
+}
+function releaseBody(text){
+ return text.split(/\r?\n/).filter(line=>{
+  const value=line.trim()
+  return !/^#\s+/.test(value)
+   && !/^Windows\s+x64\s*[·|•-]\s*(?:Pre-release|Release)$/i.test(value)
+   && !/^\[使用说明\]\([^)]+\)\s*[·|•-]\s*\[反馈问题\]\([^)]+\)$/.test(value)
+ }).join('\n').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\*\*|\x60/g,'').trim()
+}
+function showReleaseNotes(){
+ const d=$('dialog')
+ if(d.open)return
+ d.innerHTML='<h2>'+t('更新日志','Release notes')+' · v'+appVersion+'</h2><p class="changeLog">'+t('正在读取…','Loading…')+'</p><footer><button class="plain">GitHub ↗</button><button class="primary" disabled>'+t('关闭','Close')+'</button></footer>'
+ const body=d.querySelector('.changeLog'),done=d.querySelector('.primary')
+ d.querySelector('.plain').onclick=()=>api('updates',{current:true})
+ d.showModal()
+ done.onclick=()=>run(async()=>{prefs=await api('preferences',{notesSeen:appVersion});d.close()})
+ api('release_notes',{lang:zh?'zh':'en'}).then(text=>{
+  body.textContent=releaseBody(text)
+  done.disabled=false
+ }).catch(()=>{body.textContent=t('暂时无法读取更新日志，请在 GitHub 查看。','Release notes unavailable. Open GitHub to read them.');done.disabled=false;done.onclick=()=>d.close()})
+}
 async function refreshUpdate(mode='status'){
  clearTimeout(updateTimer)
  const el=$('#versionCheck')
@@ -337,7 +379,7 @@ function compatible(version){
  box.oncancel=()=>resolve(false)
  box.addEventListener('close',()=>box.oncancel=null,{once:true})
  const show=last=>{
- box.innerHTML='<h2>'+t('版本不一致','Version mismatch')+'</h2><p>AutoRef '+appVersion+' · '+E(version||'legacy')+'</p><p>'+E(last?t('继续可能导致设置丢失或判罚错误。请自行承担兼容性风险。','Proceed at your own risk. Rules may change or settings may be lost.'):t('一端可能不是最新版。强烈建议双方更新至最新版再同步。','Update both copies of AutoRef before syncing.'))+'</p><footer><button id="declineUpdate">'+(last?t('确认继续','Continue anyway'):t('暂不更新','Skip update'))+'</button><button class="primary" id="goUpdate">'+t('返回并更新','Back to update')+'</button></footer>'
+ box.innerHTML='<h2>'+t('版本不一致','Version mismatch')+'</h2><p>AutoRef '+appVersion+' · '+E(version||'legacy')+'</p><p>'+E(last?t('继续同步可能导致设置丢失或判罚错误。\n如选择继续，请自行承担兼容性风险。','Proceed at your own risk. Rules may change or settings may be lost.'):t('一端可能不是最新版。强烈建议双方更新至最新版再同步。','Update both copies of AutoRef before syncing.'))+'</p><footer><button id="declineUpdate">'+(last?t('确认继续','Continue anyway'):t('暂不更新','Skip update'))+'</button><button class="primary" id="goUpdate">'+t('返回并更新','Back to update')+'</button></footer>'
  $('#declineUpdate').onclick=()=>{if(!last)return show(true);box.close();resolve(true)}
  $('#goUpdate').onclick=back
  }

@@ -111,8 +111,6 @@ function poolEditor(){
    $('#poolStatus').className='chip ban'
    el.setAttribute('aria-invalid','true')
   }
-  const weights=$('.mapWeightButton')
-  if(weights)weights.hidden=!hasWeightedMaps(g)
  }
  function onPaste(ev){
   selected=ev.target.dataset.mod

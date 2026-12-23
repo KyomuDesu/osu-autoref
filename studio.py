@@ -17,7 +17,8 @@ from messages import translate
 from rollback import checkpoints,choices,undo
 
 ROOT=Path(__file__).resolve().parent
-DATA=(Path(sys.executable).parent if getattr(sys,"frozen",False) else ROOT.parent)/"RefData7"
+BASE=Path(sys.executable).parent if getattr(sys,"frozen",False) else ROOT.parent
+DATA=BASE/"RefData"
 
 def purge_records(profile,ids=None):
     # Only records carrying an exact profile and match reference are eligible.
@@ -553,7 +554,9 @@ class Desk(QualDesk,Simulation):
         if op=="app_update":return self.updater.action(d.get("mode","status"))
         if op=="updates":
             import webbrowser
-            return webbrowser.open("https://github.com/KyomuDesu/osu-autoref/releases")
+            from app_update import VERSION
+            suffix="/tag/beta-v"+VERSION if d.get("current") else ""
+            return webbrowser.open("https://github.com/KyomuDesu/osu-autoref/releases"+suffix)
         if op=="link":
             import webbrowser
             url=http_url(d["url"])
@@ -587,7 +590,7 @@ class Desk(QualDesk,Simulation):
             path=DATA/"preferences.json"
             prefs=read(path) if path.exists() else {}
             if d:
-                prefs.update({k:d[k] for k in ("autoUpdate","autoLogin","sound","volume","lang","hideApi","rememberApi","repo","autoSync") if k in d})
+                prefs.update({k:d[k] for k in ("notesSeen","autoUpdate","autoLogin","sound","volume","lang","hideApi","rememberApi","repo","autoSync") if k in d})
                 dump(path.name,prefs)
             return prefs
         if op=="ring":
@@ -645,7 +648,7 @@ class Desk(QualDesk,Simulation):
                     results.append(dict(**old["c"]["fixture"],score=[old["s"]["wins"][t] for t in ("red","blue")]))
                 if old["s"].get("channel") and not old["s"].get("closed") and old["s"]["phase"]!="done":
                     games.append([f.stem,old["s"]["channel"],old["c"]["room"]])
-            return dict(account=self.login[0] if self.login else "",played=played,results=results,profiles=read(profiles) if profiles.exists() else [],nick=pair[0] if pair else "",games=games,
+            return dict(existingData=getattr(self,"existing_data",False),startup=bool(getattr(self,"startup",False)),account=self.login[0] if self.login else "",played=played,results=results,profiles=read(profiles) if profiles.exists() else [],nick=pair[0] if pair else "",games=games,
                         zones=list(ZONES),tz=default_zone(),opt=DEFAULT,state=self._state())
         if op in ("delete_profile","live","restore","demo","login","logout"):
             self.detach_finished()
@@ -981,7 +984,7 @@ class Desk(QualDesk,Simulation):
         return self._state()
 
 def page():
-    return (ROOT/"index.html").read_text("utf8").replace("/*STYLE*/",(ROOT/"style.css").read_text("utf8")).replace("/*SCRIPT*/","\n".join((ROOT/f).read_text("utf8") for f in ("ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
+    return (ROOT/"index.html").read_text("utf8").replace("/*STYLE*/",(ROOT/"style.css").read_text("utf8")).replace("/*SCRIPT*/","\n".join((ROOT/f).read_text("utf8") for f in ("desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
 
 if __name__=="__main__":
     import webview
@@ -990,6 +993,9 @@ if __name__=="__main__":
         import tempfile
         DATA=Path(tempfile.mkdtemp())
         vault.read=lambda:None
+    else:
+        from data_store import choose_data
+        DATA=choose_data(BASE)
     from rooms import Manager
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
@@ -1016,11 +1022,16 @@ if __name__=="__main__":
             (DATA.parent/"studio-seven-report.json" if not getattr(sys,"frozen",False) else Path(sys.executable).with_suffix(".smoke.txt")).write_text(json.dumps(report,ensure_ascii=False),"utf8")
             window.destroy()
     if not testing:
-        from app_update import normalize_installed_name
+        from app_update import normalize_installed_name,prune_backups
+        desk.root.startup=True
+        desk.root.existing_data=any((DATA/name).exists() for name in ("profiles.json","preferences.json"))
         if desk.root.updater.enabled:
             desk.root.updater.exe=normalize_installed_name(desk.root.updater.exe)
         try:
-            if desk.root._do("preferences",{}).get("autoUpdate",True):desk.root.updater.action("auto")
+            if desk.root.updater.enabled:prune_backups(DATA)
+        except OSError:pass
+        try:
+            if desk.root._do("preferences",{}).get("autoUpdate") is True:desk.root.updater.action("auto")
         except (ValueError,OSError,AttributeError):pass
     webview.start(smoke if testing else None,gui="edgechromium",icon=str(ROOT/"AutoRef.ico"))
     if not testing:

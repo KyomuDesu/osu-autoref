@@ -46,6 +46,7 @@ function rulesPage(){
  }
  return (!isSaved()?ruleFiles():'')+(p.stages.some(v=>!v.q)?section(t('先手与权限','Order & permissions'),access)+section(t('禁选限制','Draft limits'),draft):'')+section(t('EZ 倍率','EZ multipliers'),weights)+(html?section(p.size===1?t('FM 要求','FM requirements'):t('FM 阵容','FM lineup requirements'),html):'')
 }
+let poolReturn=0
 function poolPage(details){
  let o=p.common.opt
  const weighted=hasWeightedMaps
@@ -65,9 +66,15 @@ function poolPage(details){
   }
   return out+rows.join('')
  }
- const customize=o.allow_ez&&p.common.perMap&&db.profiles.some(x=>x.id===p.id)
- const button=customize?B(t('自定义单图倍率','Customize map multipliers'),()=>navigate(10),'small mapWeightButton'):''
- return out+exchangeBar('pool',weighted(g)?button:button.replace('<button ','<button hidden '))+poolEditor()
+ p.common.perMap??=p.stages.some(s=>Object.keys(s.factors||{}).length>0)
+ const customize=o.allow_ez&&p.common.perMap
+ function configure(){
+  const target=weighted(g)?j:p.stages.findIndex(weighted)
+  if(target<0)throw Error(t('请先添加 FM 谱面，或开启 TB 倍率并添加 TB。','Add an FM map or enable TB multipliers and add a TB.'))
+  poolReturn=j;j=target;navigate(10)
+ }
+ const button=customize?B(t('自定义单图倍率','Customize map multipliers'),configure,'small mapWeightButton'):''
+ return out+exchangeBar('pool',button)+poolEditor()
 }
 function measured(obj,key,unit){
  return slim(obj,key).replace('class="field ','class="field measured ').replace('</label>','<span>'+E(unit)+'</span></label>')
@@ -198,7 +205,7 @@ function reviewPage(m){
  const review=g.q?numericReview(m):''
  if(review)return review
  return '<div class="score">'+E((p.short||p.name)+': '+name)+'</div>'+line(t('开始','Start'),E(m.scheduled?m.date+' '+m.time+' '+m.tz:t('到齐后','When everyone arrives')))+line(stageLabel(g),badge(g.q?'Qualifiers':'BO'+(1+2*g.actions.filter(k=>k=='pick').length)))+'<pre>'+E(g.q?m.rosters[m.room]:m.red+'\n—\n'+m.blue)+'</pre>'+
- row(B(t('检查配置 / API','Validate'),async()=>modal(t('检查通过','Validated'),(await api('verify',{p,j,auth})).join('\n')))+(p.sample?'':db.account?B(t('连接房间','Go live'),()=>modal(t('确认邀请？','Confirm invitations'),(m.channel||((p.short||p.name)+': '+name))+'\n\n'+(g.q?m.rosters[m.room]:[m.red,m.blue].map(r=>p.invite=='captains'?r.split(/[\n,，]/)[0]:r).join('\n')),()=>start('live')),'primary'):B(t('登录后开赛','Sign in to start'),()=>go('login'),'primary')),'gap')
+ row(B(t('检查配置 / API','Validate'),async()=>modal(t('检查通过','Validated'),(await api('verify',{p,j,auth})).map((line,i)=>i?deskText(line):line).join('\n')))+(p.sample?'':db.account?B(t('连接房间','Go live'),()=>modal(t('确认邀请？','Confirm invitations'),(m.channel||((p.short||p.name)+': '+name))+'\n\n'+(g.q?m.rosters[m.room]:[m.red,m.blue].map(r=>p.invite=='captains'?r.split(/[\n,，]/)[0]:r).join('\n')),()=>start('live')),'primary'):B(t('登录后开赛','Sign in to start'),()=>go('login'),'primary')),'gap')
 }
 function edit(){
  let m=currentGame()
@@ -212,7 +219,7 @@ function edit(){
   const tabs=[4,5,6].map(i=>B(titleForRule(i),()=>navigate(i),step===i?'selected':'plain')).join('')
   return '<div class="rulesHeader"><div class="rulesNav">'+tabs+'</div>'+ruleFiles()+'</div><div class="rulePane" data-verification="delayed">'+body+'</div>'
  }
- let back=()=>{if(step==0)go('home');else navigate(step==10?3:step-1)}
+ let back=()=>{if(step===10)j=poolReturn;if(step==0)go('home');else navigate(step==10?3:step-1)}
  let next=async()=>{
   if($('main :invalid'))return $('main :invalid').reportValidity()
   if(step==0&&!p.name.trim())throw Error(t('请填写赛事全名','Enter a name'))
@@ -221,7 +228,8 @@ function edit(){
 
   }
   if(step==3&&p.stages.some(s=>s.pool=='!invalid'))throw Error(t('先修正图池中的 ID','Fix the invalid map IDs first'))
-  if(step==6||step==8||step==10)await save(true)
+  if(step==6||step==8||step==10&&isSaved())await save(true)
+  if(step===10)j=poolReturn
   navigate(step==10?3:step+1)
  }
  return stepBar()+head(step<7&&!db.profiles.some(x=>x.id==p.id)?'0'+(step+1)+' / 07':'',title,sub)+body+

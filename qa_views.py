@@ -1,0 +1,138 @@
+import json,sys,tempfile,time,traceback
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+import studio,webview
+from rooms import Manager
+studio.DATA=Path(tempfile.mkdtemp())
+studio.vault.read=lambda *args:None
+mgr=Manager(studio.Desk)
+class Bridge:
+    def dispatch(self,op,d):
+        if op not in ("boot","preferences","api_credentials"):return dict(ok=False,error="Preview only")
+        return mgr.dispatch(op,d)
+demo="--test" in sys.argv
+width,height=(940,660) if "--small" in sys.argv else (1220,860)
+title="界面总览"
+mode="dialogs" if "--dialogs" in sys.argv else "all"
+w=webview.create_window("AutoRef   /   界面总览   ·   离线预览",html=studio.page().replace("setInterval(pollRooms,400)","void 0"),js_api=Bridge(),width=width,height=height,hidden=True)
+passed=False
+def show():
+    global passed
+    ev=w.evaluate_js
+    def wait(exp):
+        for i in range(120):
+            if ev("!!("+exp+")"):return
+            time.sleep(.05)
+        raise RuntimeError((exp,ev("[document.body.innerText.slice(-350),window.err]")))
+    try:
+        wait('document.querySelector("main button")')
+        ev("window.err=[];window.addEventListener('error',e=>err.push(e.message));zh=true;unlocked=true;go('account');sample();p.size=4;p.ts=8;p.sample=false;db.profiles=[copy(p)];p.common.opt.auto_abort=true;p.common.opt.abort_seconds=30;p.common.opt.percentage=0;navigate(0)")
+        ev('window.demoNotes='+json.dumps((ROOT/'RELEASE.md').read_text('utf8')))
+        ev('window.demoEnglishNotes='+json.dumps((ROOT/'RELEASE.en.md').read_text('utf8')))
+        ev((ROOT/'qa_views.js').read_text('utf8'))
+        ev("setupViews("+json.dumps(mode)+")")
+        if demo:
+            # Keep the room language independent from the desktop language.
+            ev("zh=false")
+            import ast,re
+            messages=set()
+            for source in ROOT.glob("*.py"):
+                if source.stem.startswith(("qa_","test","messages")):continue
+                for node in ast.walk(ast.parse(source.read_text("utf-8-sig"))):
+                    if isinstance(node,ast.Constant) and isinstance(node.value,str):
+                        if " | pick / ban" not in node.value and re.search("[一-龥].* / [A-Za-z]",node.value):messages.add(node.value) # Exclude the bilingual room command.
+            ev("window.backendSamples="+json.dumps(sorted(messages)))
+            leftovers=ev(r"""backendSamples.map(deskText).filter(v=>/\p{Script=Han}/u.test(v))""")
+            print("Backend samples",len(messages),leftovers,flush=True)
+            assert not leftovers
+            assert ev(r"""(()=>{
+             const prefix='Northern Lights · murorachi · HD1 · 35.2s · '
+             const reasons=['已超过前 30 秒。','掉血时长的前 25%自动 abort 次数已用尽（1/1）。','已超过前 30 秒 或 掉血时长的前 25%（取较早者）。','无法核实掉线时间。','']
+             return reasons.every(reason=>{
+              const en=deskText(prefix+reason+'未自动 abort，请裁判决定是否中止本局。')
+              return en.startsWith(prefix)&&en.endsWith('Please decide whether to abort.')&&!/\p{Script=Han}/u.test(en)
+             })
+            })()""")
+            ev("zh=true")
+        if demo and mode=="all":
+            ev("displayView(0)")
+            assert ev("document.querySelectorAll('.tournament:not([hidden])').length===5")
+            ev("$('.profilePager button:last-child').click()")
+            assert ev("document.querySelectorAll('.tournament:not([hidden])').length===2")
+            ev("""$('.profilePager button').click()
+            const list=$('.profileList'),grip=$('.grip')
+            window.savedFrame=window.requestAnimationFrame
+            window.requestAnimationFrame=fn=>{window.moveFrame=fn;return 0}
+            list.setPointerCapture=()=>{}
+            list.onpointerdown({target:grip,isPrimary:true,button:0,pointerId:88,clientY:grip.getBoundingClientRect().top})
+            list.onpointermove({clientY:list.getBoundingClientRect().bottom+5})
+            window.moveFrame()
+            void 0""")
+            time.sleep(.6)
+            ev("window.moveFrame();window.requestAnimationFrame=window.savedFrame;void 0")
+            wait("profilePage===1")
+            ev("$('.profileList').onpointerup()")
+            wait("db.profiles.slice(5).some(x=>x.name==='Orbit Cup')")
+            ev("displayView(2)")
+            assert ev("$('dialog input').checked")
+            ev("$('dialog input').checked=false;$('dialog button').click()")
+            wait("!$('dialog').open && prefs.autoUpdate===false && prefs.notesSeen===appVersion")
+            ev("displayView(3)")
+            wait("!$('dialog .primary').disabled")
+            assert ev("""$('dialog .changeLog').textContent===demoNotes.split(/\\r?\\n/).filter(line=>line.startsWith('- ')).join('\\n')""")
+            ev("displayView(23);$('.mapWeightButton').click()")
+            wait("step===10&&j===1")
+            ev("$('article footer button').click()")
+            wait("step===3&&j===0")
+            ev("displayView(5)")
+            print(ev("['alignment',...Array.from(document.querySelectorAll('.preferenceGroup:first-child .setting:first-child strong,.preferenceGroup:first-child .setting:first-child small')).map(x=>x.getBoundingClientRect().left)]"),flush=True)
+            ev("displayView(14);$('.segments button:not(.picked)').click()")
+            wait("!!$('.segments .sliding')")
+            ev("displayView(17);$('.rulesNav button:nth-child(2)').click()")
+            wait("!!$('.rulesNav .sliding')")
+            print(ev("['timer', $('.time-line select').offsetWidth, $('article').offsetWidth]"),flush=True)
+            ev("displayView(30)")
+            wait("$('#delete-name')")
+            ev("displayView(33)")
+            wait("$('dialog').open && !$('#toast').innerText.trim()")
+            count=ev("cases.length")
+            for lang in [True,False]:
+                ev("zh="+str(lang).lower())
+                errors={}
+                for i in range(count):
+                    try:
+                        ev("displayView("+str(i)+")")
+                        time.sleep(.036)
+                        result=ev("measureDesk()") or (not lang and ev("untranslated()"))
+                        if result:errors[ev("cases[currentIndex][0]")]=result
+                    except Exception as e:
+                        errors[i]=str(e)[:160]
+                print(mode,width,lang,ev("innerWidth"),count,"views",errors,ev("err.slice(-3)"),flush=True)
+                assert not errors and not ev('err.length')
+            passed=True
+            w.destroy()
+        elif demo:
+            for lang in ("true","false"):
+                ev("zh="+lang)
+                for i in range(ev("cases.length")):
+                    ev("displayView("+str(i)+")")
+                    wait("$('dialog').open")
+                    time.sleep(.055)
+                    assert not ev("measureDesk()"),(i,ev("measureDesk()"))
+                    if lang=="false":assert not ev("untranslated()"),(i,ev("untranslated()"))
+                    assert not ev("err.length"),(i,ev("err"))
+                print(lang,ev("cases.length"),"dialogs OK",flush=True)
+            passed=True
+            w.destroy()
+        else:
+            if "--english" in sys.argv:ev("zh=false")
+            ev("displayView(viewMode==='dialogs'?cases.findIndex(c=>c[2]==='"+("dc" if "--english" in sys.argv else "time")+"'):0)")
+            time.sleep(.3)
+            print(ev("[cases.length,cases[currentIndex][0],measureDesk(),err]"),flush=True)
+            w.show()
+    except Exception:
+        traceback.print_exc()
+        w.destroy()
+webview.start(show,gui="edgechromium")
+
+if demo and not passed:sys.exit(1)

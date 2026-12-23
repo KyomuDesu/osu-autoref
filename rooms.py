@@ -273,6 +273,9 @@ class Manager:
 
     def dispatch(self,op,d):
         try:
+            if op=="release_notes":
+                from app_update import release_notes
+                return dict(ok=True,data=release_notes(d.get("lang","zh")))
             with self.lock:
                 key=d.pop("_desk",None)
                 desk=self.desks.get(key)

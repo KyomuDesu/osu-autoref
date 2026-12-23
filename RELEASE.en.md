@@ -1,0 +1,9 @@
+- Browse tournaments by page and drag across pages to reorder them. Updated settings, number fields and dialog layouts.
+- Fixed the missing map multiplier shortcut when switching stages.
+- Disconnect, make-up and score review alerts follow the interface language independently of room announcements.
+- Choose automatic updates on first launch. View release notes after updates and keep one previous app and data backup.
+- Data moves to RefData. After verification on the next launch, the old RefData7 folder goes to the Recycle Bin.
+- After an automatic update, AutoRef restarts with the new version number in its filename.
+- TB Show allows all mods supported by the game, including Autopilot and Relax. NF is optional. Competitive TB and FM rules are unchanged.
+- Map pool fields now show six lines. TB still uses a single line.
+- Customize map multipliers is now on the right of the mappool JSON toolbar. The separate map list shortcut has been removed.

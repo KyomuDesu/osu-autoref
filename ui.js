@@ -3,6 +3,7 @@ let db,p,j=0,g,screen='login',step=0,zh=true,handlers=[],auth={nick:'',pw:'',rem
 const t=(a,b)=>zh?a:b,copy=x=>JSON.parse(JSON.stringify(x)),opts=(...x)=>Object.fromEntries(x.map(i=>[i,i]))
 const notices=new Map()
 function toast(m,type='warning'){
+ if(m&&$('dialog[open]')?.innerText.split('\n').some(line=>line.trim()===m))return
  const stack=$('#toast'),old=notices.get(type)
  if(old){
   old.next=m;clearTimeout(old.timer)
@@ -42,8 +43,8 @@ function disconnectMessage(detail){
  return parts.slice(0,4).join(' · ')+'\n'+message
 }
 function modal(title,body,fn){let d=$('dialog');dialogAction=fn;d.innerHTML='<h2>'+E(title)+'</h2><p>'+E(body)+'</p><footer><button onclick="this.closest(\'dialog\').close()">'+t('关闭','Close')+'</button>'+(fn?'<button class="primary" onclick="this.closest(\'dialog\').close();run(dialogAction)">'+t('确认','Confirm')+'</button>':'')+'</footer>';d.showModal()}
-async function api(op,d={}){let r=await window.pywebview.api.dispatch(op,copy({...d,_desk:state?.key}));if(!r.ok)throw Error(r.error);return r.data}
-async function run(fn){if(busy)return;busy=true;try{if(pendingEdit||writing)await flushEdits();await fn()}catch(e){ring();toast(e.message);if(!$('dialog').open)modal(t('请检查','Check settings'),e.message)}finally{busy=false}}
+async function api(op,d={}){let r=await window.pywebview.api.dispatch(op,copy({...d,_desk:state?.key}));if(!r.ok)throw Error(deskText(r.error));return r.data}
+async function run(fn){if(busy)return;busy=true;try{if(pendingEdit||writing)await flushEdits();await fn()}catch(e){ring();if(!$('dialog').open)modal(t('请检查','Check settings'),e.message);else toast(e.message)}finally{busy=false}}
 function bind(fn){return handlers.push((...args)=>{
  const track=screen==='edit'&&p&&isSaved()&&!p.sample&&step!==7&&step!==9&&!$('dialog').open
  const before=track?JSON.stringify(p):null,active=p,k=step
@@ -96,7 +97,7 @@ function sample(){let x=fresh(),a=x.stages[0];Object.assign(x,{name:'Orbit Cup',
 function openP(x,k=0,i=0){allStages=true;p=copy(x);setupProfile();windowData.channel='';j=i;step=k;screen='edit';editing=true;draw()}
 function endedDesk(){return !!(state.s?.closed||(!state.online&&state.s?.error))}
 function go(s){screen=s;draw()}
-async function save(quiet=false,purge=null){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let list=db.profiles.slice(),index=list.findIndex(x=>x.id===p.id);if(index<0)list.unshift(copy(p));else list[index]=copy(p);if(!purge&&JSON.stringify(db.profiles.find(x=>x.id===p.id))===JSON.stringify(p))return;await api('save',{profiles:list,purge});db.profiles=list;if(!quiet)toast(t('已保存','Saved'),'saved')}
+async function save(quiet=false,purge=null){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let list=db.profiles.slice(),index=list.findIndex(x=>x.id===p.id);if(index<0){list.unshift(copy(p));profilePage=0}else list[index]=copy(p);if(!purge&&JSON.stringify(db.profiles.find(x=>x.id===p.id))===JSON.stringify(p))return;await api('save',{profiles:list,purge});db.profiles=list;if(!quiet)toast(t('已保存','Saved'),'saved')}
 async function boot(){db=await api('boot');prefs=await api('preferences');zh=prefs.lang?prefs.lang==='zh':/^zh/i.test(navigator.language);Object.assign(auth,await api('api_credentials'));auth.rememberApi=prefs.rememberApi!==false;auth.hideApi=!!prefs.hideApi;if(prefs.sound===false)prefs.volume=0;auth.nick=db.account||db.nick;auth.autoLogin=!!(db.nick&&prefs.autoLogin);state=db.state;if(state.s&&!endedDesk())screen='live';else if(!unlocked&&!db.account)screen='login';draw();if(screen==='login'&&!window.autoTried&&auth.autoLogin&&db.nick&&!db.account){window.autoTried=true;await signIn()}if(!window.checkedRepos&&!state.s){window.checkedRepos=true;await run(pullOnLaunch)}}
 function deletionSettings(){
  let profiles=db.profiles.filter(x=>!x.sample)
@@ -129,11 +130,29 @@ function deleteButton(profile){
   dialog.showModal()
  },'delete-profile small')
 }
+let profilePage=0
 function bindProfileOrder(){
  const list=$('.profileList')
  if(!list)return
  const original=[...list.children], profiles=db.profiles.filter(x=>!x.sample)
+ const size=5,last=Math.max(0,Math.ceil(original.length/size)-1)
+ const pager=$('.profilePager')
+ function showPage(page){
+  profilePage=Math.min(last,Math.max(0,page))
+  ;[...list.children].forEach((node,i)=>node.hidden=Math.floor(i/size)!==profilePage)
+  pager.hidden=!last
+  pager.querySelector('span').textContent=(profilePage+1)+' / '+(last+1)
+  pager.firstElementChild.disabled=!profilePage
+  pager.lastElementChild.disabled=profilePage===last
+ }
+ showPage(profilePage)
+ pager.onclick=e=>{
+  if(!e.target.matches('button')||list.onpointermove)return
+  showPage(profilePage+(e.target===pager.firstElementChild?-1:1))
+  popIn(list)
+ }
  if(original.length<2)return
+ let startPage
  const main=$('main')
  const saveOrder=()=>run(async()=>{
   const sorted=[...list.children].map(el=>profiles[original.indexOf(el)])
@@ -141,7 +160,7 @@ function bindProfileOrder(){
   const next=db.profiles.map(x=>x.sample?x:sorted[i++])
   if(next.every((x,j)=>x===db.profiles[j]))return
   try{await api('save',{profiles:next});db.profiles=next;original.splice(0,original.length,...list.children);profiles.splice(0,profiles.length,...sorted)}
-  catch(e){list.replaceChildren(...original);throw e}
+  catch(e){list.replaceChildren(...original);showPage(startPage);throw e}
  })
  const move=(item,target,after)=>{
   const tops=original.map(el=>el.offsetTop)
@@ -158,16 +177,27 @@ function bindProfileOrder(){
   const item=grip.closest('.tournament'),offset=e.clientY-item.getBoundingClientRect().top
   list.setPointerCapture(e.pointerId)
   item.classList.add('sorting')
-  let y=e.clientY, frame
+  startPage=profilePage
+  let y=e.clientY, frame,edge=0,until=0
   function update(){
    const bounds=main.getBoundingClientRect()
    const speed=y<bounds.top+32?-9:y>bounds.bottom-32?9:0
    if(speed)main.scrollTop+=speed
    const center=y-offset+item.offsetHeight/2
-   const others=[...list.children].filter(el=>el!==item)
+   const box=list.getBoundingClientRect()
+   const dir=y<box.top&&profilePage>0?-1:y>box.bottom&&profilePage<last?1:0
+   if(dir!==edge){edge=dir;until=performance.now()+550}
+   if(dir&&performance.now()>until){
+    const index=dir>0?(profilePage+1)*size:profilePage*size-1
+    const target=list.children[index]
+    list.insertBefore(item,dir>0?target.nextSibling:target)
+    showPage(profilePage+dir)
+    until=performance.now()+750
+   }
+   const others=[...list.children].filter(el=>el!==item&&!el.hidden)
    const pos=list.getBoundingClientRect().top
    const next=others.find(el=>center<pos+el.offsetTop+el.offsetHeight/2)
-   if(next!==item.nextElementSibling&&(next||item.nextElementSibling))move(item,next||others.at(-1),!next)
+   if(others.length&&next!==(item.nextElementSibling?.hidden?null:item.nextElementSibling)&&(next||item.nextElementSibling))move(item,next||others.at(-1),!next)
    item.style.transform='translateY('+(y-offset-pos-item.offsetTop)+'px)'
    frame=requestAnimationFrame(update)
   }
@@ -180,7 +210,7 @@ function bindProfileOrder(){
    item.classList.remove('sorting')
    item.style.transform=''
    if(commit&&list.isConnected&&!busy)saveOrder()
-   else list.replaceChildren(...original)
+   else {list.replaceChildren(...original);showPage(startPage)}
   }
   function cancel(ev){if(ev.key==='Escape')finish(false)}
   document.addEventListener('keydown',cancel,true)
@@ -192,7 +222,7 @@ function bindProfileOrder(){
 function home(){
  let create=B(t('＋  创建赛事档案','＋  Create tournament'),()=>openP(fresh()),'primary')
  if(!db.profiles.some(x=>!x.sample)&&!db.games.length)return '<div class="first"><svg viewBox="0 0 260 124" width="230" fill="none"><g transform="rotate(-18 130 62)"><rect x="48" y="29" width="164" height="66" rx="33" fill="#d7eee7"/><path d="M80 62H180" stroke="#85c5b3" stroke-width="3" stroke-dasharray="2 7"/><circle cx="81" cy="62" r="25" fill="#127968"/><circle cx="179" cy="62" r="25" fill="#98d9b9"/><circle cx="179" cy="62" r="38" stroke="#77bda9" stroke-width="2"/></g></svg>'+create+'</div>'
- return '<div class="between"><h1>'+t('赛事','Tournaments')+'</h1>'+create+'</div>'+'<div class="profileList">'+db.profiles.filter(x=>!x.sample).map(x=>'<div class="tournament">'+row('<span class="grip" title="'+t('拖动排序','Drag to reorder')+'"><svg width="13" height="13" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><div class="avatar">'+E((x.short||x.name).slice(0,4))+'</div><div><h2>'+E(x.name)+'</h2><small>'+x.size+'v'+x.size+'  ·  '+E(x.stages.map(stageLabel).join('  /  '))+'</small></div>')+row(B(t('编辑','Edit'),()=>openP(x),'plain small')+B(t('复制','Duplicate'),()=>openP({...x,id:cryptoId(),name:x.name+' (2)',games:[],current:'',stages:x.stages.map(s=>({...s,fixtures:[],active:''}))}),'plain small')+B(t('进入 →','Open →'),()=>openP(x,7),'small'))+'</div>').join('')+'</div>'
+ return '<div class="between"><h1>'+t('赛事','Tournaments')+'</h1>'+row('<div class="profilePager"><button class="plain small" aria-label="'+t('上一页','Previous page')+'">‹</button><span></span><button class="plain small" aria-label="'+t('下一页','Next page')+'">›</button></div>'+create)+'</div>'+'<div class="profileList">'+db.profiles.filter(x=>!x.sample).map(x=>'<div class="tournament">'+row('<span class="grip" title="'+t('拖动排序','Drag to reorder')+'"><svg width="13" height="13" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><div class="avatar">'+E((x.short||x.name).slice(0,4))+'</div><div><h2>'+E(x.name)+'</h2><small>'+x.size+'v'+x.size+'  ·  '+E(x.stages.map(stageLabel).join('  /  '))+'</small></div>')+row(B(t('编辑','Edit'),()=>openP(x),'plain small')+B(t('进入 →','Open →'),()=>openP(x,7),'small'))+'</div>').join('')+'</div>'
 }
 function changeStage(k){j=k;windowData.channel='';draw(true)}
 function refresh(){draw(true)}
@@ -356,7 +386,7 @@ function update(){
  if(!state.s||screen!='live')return
  let {s,labels,left,online,demo,logs}=state
  let room=s.room_view||{}
- const issue=$('#checkIssue'),details=online&&s.phase==='ready'&&!s.manual?s.check_error:''
+ const issue=$('#checkIssue'),details=online&&s.phase==='ready'&&!s.manual?deskText(s.check_error):''
  if(issue.dataset.detail!==(details||'')){
   issue.dataset.detail=details||'';issue.hidden=!details
   issue.innerHTML=details?'<strong>'+E(details)+'</strong>'+B(t('重新核对','Recheck'),()=>act('recheck'),'small')+B(t('人工接管','Take over'),()=>act('manual',{on:true,auth}),'small'):''
@@ -375,14 +405,14 @@ function update(){
   activeClock={key:state.key,end:performance.now()+Math.max(0,(end||0)-state.clockNow)*1000}
  }
  const queueText=(s.extra_time||[]).map(([team,sec],i)=>labels[team]+' · '+(i===0&&s.break_pending?t('正在确认','Confirming'):t('待执行','Queued'))+' '+sec+'s')
- const breaksText=[s.extra_active?labels[s.extra_active]+t(' · 暂停中',' · Timeout'):'',...queueText,s.break_issue].filter(Boolean).join('   /   ')
+ const breaksText=[s.extra_active?labels[s.extra_active]+t(' · 暂停中',' · Timeout'):'',...queueText,deskText(s.break_issue)].filter(Boolean).join('   /   ')
  const breaksBox=$('#timeoutQueue')
  if(breaksBox&&breaksBox.dataset.msg!==breaksText){
   breaksBox.dataset.msg=breaksText;breaksBox.hidden=!breaksText
   breaksBox.innerHTML=E(breaksText)+(s.break_issue?B(t('已执行','Served'),()=>act('break_resolve',{decision:'served'}),'small')+B(t('重新排队','Requeue'),()=>act('break_resolve',{decision:'retry'}),'small'):'')
  }
  if(!available)left=0
- let str='<div class="score">'+(state.q?E(s.key||'Qualifiers')+'　'+s.results.length+' / '+(state.order.length*state.passes)+(s.queue.length?t('　待补 ','　Make-ups ')+s.queue.length:''):E(labels.red)+'<b>'+s.wins.red+'  –  '+s.wins.blue+'</b>'+E(labels.blue))+'</div>'+row(badge(status)+(available&&roomStatus&&roomStatus!==phase?badge(t('流程 · ','Flow · ')+phase):'')+badge(s.channel||'—')+(room.map?badge((room.code||'Map')+' · '+room.map):s.key&&s.phase!='draft'?badge(s.key):'')+(room.mods&&room.mods!=='—'?badge(room.mods):'')+(room.host?badge('Host · '+room.host):'')+(room.mode?badge(room.mode):'')+(left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':'')+(s.manual?badge(t('人工模式','Manual')):'')+E(s.closed?'':s.error||s.call||room.failure||s.reason||''))+(available&&(s.phase=='draft'||s.manual&&s.before=='draft'&&s.phase=='paused')? '<div class="note"><b>'+E(labels[s.turn])+'　'+E(({pick:t('选图','Pick'),ban:t('禁图','Ban'),protect:t('保图','Protect')})[s.action])+'</b><div class="steps">'+state.legal.map(k=>'<span class="map">'+E(k)+'</span>').join('')+'</div></div>' :'')
+ let str='<div class="score">'+(state.q?E(s.key||'Qualifiers')+'　'+s.results.length+' / '+(state.order.length*state.passes)+(s.queue.length?t('　待补 ','　Make-ups ')+s.queue.length:''):E(labels.red)+'<b>'+s.wins.red+'  –  '+s.wins.blue+'</b>'+E(labels.blue))+'</div>'+row(badge(status)+(available&&roomStatus&&roomStatus!==phase?badge(t('流程 · ','Flow · ')+phase):'')+badge(s.channel||'—')+(room.map?badge((room.code||'Map')+' · '+room.map):s.key&&s.phase!='draft'?badge(s.key):'')+(room.mods&&room.mods!=='—'?badge(room.mods):'')+(room.host?badge('Host · '+room.host):'')+(room.mode?badge(room.mode):'')+(left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':'')+(s.manual?badge(t('人工模式','Manual')):'')+E(s.closed?'':deskText(s.error||s.call||room.failure||s.reason||'')))+(available&&(s.phase=='draft'||s.manual&&s.before=='draft'&&s.phase=='paused')? '<div class="note"><b>'+E(labels[s.turn])+'　'+E(({pick:t('选图','Pick'),ban:t('禁图','Ban'),protect:t('保图','Protect')})[s.action])+'</b><div class="steps">'+state.legal.map(k=>'<span class="map">'+E(k)+'</span>').join('')+'</div></div>' :'')
  if(!state.q&&available&&['roll','choice'].includes(s.phase)){
   str+='<div class="steps">'+['red','blue'].map(team=>'<span class="seat '+team+'">'+E(labels[team])+' · Roll '+E(s.rolls?.[team]??'—')+'</span>').join('')+'</div>'
  }
@@ -454,7 +484,7 @@ function update(){
    const [at,map,detail]=state.finishAlert,id=JSON.stringify([state.key,'finish',at,map])
    if(!readAborts.has(id)){
     readAborts.add(id)
-    ring();modal(map+t(' · 未收到结束回执',' · Missing match finish'),detail);return
+    ring();modal(map+t(' · 未收到结束回执',' · Missing match finish'),deskText(detail));return
    }
   }
   const requests=(state.abortRequests||[]).filter(([at,name])=>state.clockNow-at<45&&!readAborts.has(JSON.stringify([state.key,at,name])))
@@ -474,7 +504,7 @@ function update(){
   if(alerted!==key&&!$('dialog').open){
    alerted=key;ring()
    const canReview=!['starting','playing'].includes(room.status)&&s.first?.pick&&s.first?.ban
-   modal(t('需要核对','Review needed')+' · '+(s.key||s.channel||''),reason+(s.check_error?'\n'+s.check_error:''),canReview?async()=>{if(!state.s.manual)await act('manual',{on:true,auth});reviewMatch()}:null)
+   modal(t('需要核对','Review needed')+' · '+(s.key||s.channel||''),deskText(reason)+(s.check_error?'\n'+deskText(s.check_error):''),canReview?async()=>{if(!state.s.manual)await act('manual',{on:true,auth});reviewMatch()}:null)
   }
   return
  }
@@ -493,11 +523,11 @@ function update(){
   }else if(s.call){
    ring()
    const dc=s.dc_detail===s.call
-   modal(dc?t('玩家掉线','Player Disconnected'):t('需要裁判','Referee requested'),dc?disconnectMessage(s.call):s.call)
+   modal(dc?t('玩家掉线','Player Disconnected'):t('需要裁判','Referee requested'),dc?disconnectMessage(deskText(s.call)):deskText(s.call))
   }
  }
 }
-window.addEventListener('pywebviewready',async()=>{await run(boot);setInterval(pollRooms,400)})
+window.addEventListener('pywebviewready',async()=>{await run(boot);setInterval(pollRooms,400);if(db?.startup)startupDialogs()})
 
 
 function mpLink(){
@@ -548,7 +578,7 @@ function drawChat(logs,s){
   const key=n.trim().toLowerCase().replaceAll(' ','_')
   const role=key==='banchobot'?'server':n==='→'?'auto':n==='↗'||refs.has(key)?'ref':n.startsWith('@')||n==='•'||n==='!'?'system':'player'
   const name=n==='→'?'AutoRef':n==='↗'?state.refname||t('我','Me'):n
-  return '<div class="chat-'+role+'"><time>'+E(tm)+'</time><b>'+E(name)+(role==='ref'?'<small>'+t('裁判','REF')+'</small>':'')+'</b><span>'+linkedText(m)+'</span></div>'
+  return '<div class="chat-'+role+'"><time>'+E(tm)+'</time><b>'+E(name)+(role==='ref'?'<small>'+t('裁判','REF')+'</small>':'')+'</b><span>'+linkedText(role==='system'?deskText(m):m)+'</span></div>'
  })
  const top=box.scrollTop
  if(box.lastChild&&rows.length&&box.lastChild.dataset.tm!==logs.at(-1)[0]&&box.children.length===120&&rows.length===120){
@@ -579,7 +609,7 @@ function nextSlot(){
 }
 function changeTime(){
  const v=nextSlot(),d=$('dialog')
- d.innerHTML='<h2>'+t('调整开赛时间','Reschedule')+'</h2>'+row(field(v,'date','','date')+field(v,'time','','time')+field(v,'tz','',opts(...db.zones)))+'<footer>'+B(t('取消','Cancel'),()=>d.close())+B(t('确认','Confirm'),async()=>{await act('reschedule',v);d.close()},'primary')+'</footer>'
+ d.innerHTML='<h2>'+t('调整开赛时间','Reschedule')+'</h2>'+row(field(v,'date',t('日期','Date'),'date')+field(v,'time',t('时间','Time'),'time')+field(v,'tz',t('时区','Time zone'),opts(...db.zones)),'reschedule')+'<footer>'+B(t('取消','Cancel'),()=>d.close())+B(t('确认','Confirm'),async()=>{await act('reschedule',v);d.close()},'primary')+'</footer>'
  d.showModal()
 }
 function absenceDialog(){
@@ -692,7 +722,7 @@ function stashRoom(){
 }
 async function switchRoom(key){
  stashRoom()
- const x=await window.pywebview.api.dispatch('state',{_desk:key}).then(r=>{if(!r.ok)throw Error(r.error);return r.data})
+ const x=await window.pywebview.api.dispatch('state',{_desk:key}).then(r=>{if(!r.ok)throw Error(deskText(r.error));return r.data})
  if(!x.s)return
  state=x;lastControl=lastLog='';alerted=''
  go('live')
@@ -711,7 +741,7 @@ function drawRooms(){
  const b=document.createElement('button')
  b.className=(screen==='live'&&state.key===item.key?'current ':'')+(item.error?'attention':'')
  b.textContent=(item.error?'! ':item.closed?'✓ ':item.manual?'Ⅱ ':'')+(item.q?item.name.replace(/^(.*?): .*\(Lobby (.+)\)$/,'$1 · $2'):item.name.split(': ').at(-1))
- b.title=item.name+' · '+(item.channel||'')+' · '+(item.error||item.phase)
+ b.title=item.name+' · '+(item.channel||'')+' · '+(deskText(item.error)||item.phase)
  b.setAttribute('aria-label',b.title)
  b.setAttribute('aria-pressed',String(screen==='live'&&state.key===item.key))
  b.onclick=()=>run(()=>switchRoom(item.key))
@@ -728,7 +758,7 @@ async function loadRooms(){
  roomList=next
  for(const a of next){
  if(a.error&&roomAlerts.get(a.key)!==a.error&&(screen!=='live'||state.key!==a.key)){
- ring();toast(a.name+' · '+a.error,'room-'+a.key)
+ ring();toast(a.name+' · '+deskText(a.error),'room-'+a.key)
  }
  roomAlerts.set(a.key,a.error)
  }

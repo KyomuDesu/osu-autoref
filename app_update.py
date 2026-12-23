@@ -30,8 +30,8 @@ def find_release(rows):
     return dict(version=v,url=url,size=a["size"],sha=digest[7:])
 
 def request(url):
-    req=urllib.request.Request(url,headers={"User-Agent":"osu-autoref/"+VERSION,"Accept":"application/vnd.github+json" if url==API else "application/octet-stream"})
-    response=urllib.request.urlopen(req,timeout=20)
+    req=urllib.request.Request(url,headers={"User-Agent":"osu-autoref/"+VERSION,"Accept":"application/vnd.github+json" if url.startswith("https://api.github.com/") else "application/octet-stream"})
+    response=urllib.request.urlopen(req,timeout=5 if "/tags/" in url else 20)
     target=urlsplit(response.geturl())
     if target.scheme!="https" or target.hostname not in ("github.com","api.github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"):
         response.close()
@@ -56,14 +56,50 @@ def download(item,folder):
             raise
     return path
 
+def release_notes(lang="zh"):
+    try:
+        with request(API.split("?")[0]+"/tags/beta-v"+VERSION) as response:
+            row=json.load(response)
+        if row.get("tag_name")=="beta-v"+VERSION and row.get("body"):
+            body=row["body"][:24000]
+            # Allow separate language sections in GitHub releases.
+            sections=re.split(r"(?im)^## (English|中文)\s*$",body)
+            if len(sections)>1:
+                title="english" if lang=="en" else "中文"
+                for heading,content in zip(sections[1::2],sections[2::2]):
+                    if heading.lower()==title and content.strip():return content.strip()
+            elif lang!="en" or not re.search(r"[\u3400-\u9fff]",body):
+                return body
+    except (OSError,ValueError,TypeError,AttributeError):pass
+    return Path(__file__).with_name("RELEASE.en.md" if lang=="en" else "RELEASE.md").read_text("utf8")
+
+def prune_backups(data):
+    from data_store import linked
+    root=data.parent/"AutoRef Backups"
+    if not root.is_dir() or linked(root):return
+    # Only completed AutoRef snapshots with an EXE and a data directory qualify.
+    complete=[]
+    for path in root.iterdir():
+        if not re.fullmatch(r"v\d+\.\d+(?:\.\d+)?-[a-z0-9_]{8}",path.name) or linked(path) or not path.is_dir():continue
+        files=list(path.iterdir())
+        if len(files)!=2 or not any(p.name in ("RefData","RefData7") and p.is_dir() for p in files):continue
+        if not any(p.suffix.lower()==".exe" and p.is_file() for p in files):continue
+        if any(linked(p) for p in path.rglob("*")):continue
+        complete.append(path)
+    for stale in sorted(complete,key=lambda x:x.stat().st_mtime_ns,reverse=True)[1:]:
+        shutil.rmtree(stale)
+
 def backup(data):
+    from data_store import linked
     root=data.parent/"AutoRef Backups"
     root.mkdir(exist_ok=True)
-    if root.is_symlink() or root.is_junction():raise ValueError("Unexpected backup path")
+    if linked(root) or linked(data) or any(linked(p) for p in data.rglob("*")):
+        raise ValueError("Unexpected backup path")
     target=Path(tempfile.mkdtemp(prefix="v"+VERSION+"-",dir=root))
-    for p in data.rglob("*"):
-        if p.is_symlink() or p.is_junction():raise ValueError("Unexpected link")
-    shutil.copytree(data,target/data.name)
+    try:shutil.copytree(data,target/data.name)
+    except Exception:
+        shutil.rmtree(target,ignore_errors=True)
+        raise
     return target
 
 def release_path(exe,v):
