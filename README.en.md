@@ -2,7 +2,7 @@
 
 [中文](./README.md) | **English**
 
-### DISCLAMER: THIS IS BASICALLY VIBE CODED AND UNEXPECTED BUGS MIGHT OCCUR.
+### DISCLAIMER: THIS IS BASICALLY VIBE CODED AND UNEXPECTED BUGS MIGHT OCCUR.
 
 AutoRef is a Windows app for refereeing osu! tournaments. You can run qualifiers and head-to-head or team matches using your own IRC account.
 
