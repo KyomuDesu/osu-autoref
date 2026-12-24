@@ -2,7 +2,7 @@
 
 **中文** | [English](./README.en.md)
 
-### DISCLAMER: THIS IS BASICALLY VIBE CODED AND UNEXPECTED BUGS MIGHT OCCUR.
+### DISCLAIMER: THIS IS BASICALLY VIBE CODED AND UNEXPECTED BUGS MIGHT OCCUR.
 
 AutoRef 是一款运行在 Windows 上的 osu! 自动裁判工具。你可以用自己的 IRC 账号执裁资格赛和正赛。
 
