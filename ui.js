@@ -366,7 +366,7 @@ async function requestUndo(){
   const i=+sel.value
   $('#undo-note').textContent=(i?t('同时撤销之后的 '+i+' 步。','Also undoes the following '+i+' actions. '):'')+
   (list[i].kind==='score'&&list[i].detail?t('恢复自动后将重新准备这张图。','Resuming will reload this map. '):'')+
-  t('房间内已执行的指令不会撤回。','Commands already executed in the room cannot be reversed.')
+  t('撤销结果将发到房间。','The undo will be announced in the lobby.')
  }
  sel.onchange()
  d.showModal()
@@ -439,7 +439,7 @@ function update(){
  let cmd=(a,b,x,c='small')=>B(t(a,b),()=>act(x),c)
  const latest=state.undo?.[0]
  const undoButton=latest?B('↶ '+t('撤销 ','Undo ')+decisionLabel(latest),requestUndo,'small undo-action'):''
- $('#actions').innerHTML=s.phase==='done'&&!s.manual?'':state.q?row(qualifierActions(available,undoButton),'gap'):available?row(qualControls()+undoButton+(demo&&!s.manual&&!s.call&&s.phase!='done'?cmd('下一步 →','Step →','step','primary')+(s.phase=='starting'?cmd('模拟掉线','Simulate DC','dc'):''):'')+(!s.manual?(s.call?cmd('处理完成，继续比赛','Resolved · Continue','release','primary small'):s.phase=='paused'?(s.paused_by=='tech'?cmd('结束技术暂停','End technical pause','tech','primary'):cmd('裁判恢复','Continue','release')):['lobby','draft','choice','roll','ready','settle'].includes(s.phase)?cmd('技术暂停','Technical pause','tech'):'')+cmd('补邀全员','Invite all','reinvite')+(s.phase=='lobby'?cmd('核对开赛','Begin','begin'):'')+(s.phase=='review'?cmd('重打','Replay','replay')+(state.q?cmd('批准补图','Make-up','makeup'):''):''):''),'gap'):''
+ $('#actions').innerHTML=s.phase==='done'&&!s.manual?'':state.q?row(qualifierActions(available,undoButton),'gap'):available?row(qualControls()+undoButton+(demo&&!s.manual&&!s.call&&s.phase!='done'?cmd('下一步 →','Step →','step','primary')+(s.phase=='starting'?cmd('模拟掉线','Simulate DC','dc'):''):'')+(!s.manual?(s.call?cmd('处理完成，继续比赛','Resolved · Continue','release','primary small'):s.phase=='paused'?(s.paused_by=='tech'?cmd('结束技术暂停','End technical pause','tech','primary'):cmd('裁判恢复','Continue','release')):['lobby','draft','choice','roll','ready','settle'].includes(s.phase)?cmd('技术暂停','Technical pause','tech'):'')+cmd('补邀缺席选手','Invite absent players','reinvite')+(s.phase=='lobby'?cmd('核对开赛','Begin','begin'):'')+(s.phase=='review'?cmd('重打','Replay','replay')+(state.q?cmd('批准补图','Make-up','makeup'):''):''):''),'gap'):''
  if(available&&s.ref_order&&s.phase==='choice'&&!s.manual){
  const v={pick:'red',ban:'blue'}
  $('#actions').innerHTML=row(field(v,'pick','First Pick',labels)+field(v,'ban','First Ban',labels)+B(t('确认先手','Confirm order'),()=>act('order_entry',v),'primary'),'refOrder')

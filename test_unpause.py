@@ -168,7 +168,7 @@ class Timeouts(unittest.TestCase):
         v=test_room_sync.RoomSync()
         v.setUp()
         for _ in range(2):v.settings(red="Hidden")
-        self.assertEqual(v.out.count("One | Please enable NF."),1)
+        self.assertEqual(v.out.count("One | 请开启 NF。"),1)
         self.assertNotIn("!mp start 5",v.out)
         v.settings()
         self.assertIn("!mp start 5",v.out)
@@ -182,7 +182,7 @@ class Timeouts(unittest.TestCase):
             "b":dict(uid=201,display="B",ez=False)},scores={"a":100001,"b":144000})
         v.r.advance=Mock()
         v.r.finish()
-        self.assertEqual(v.out,["FM1 | murorachi 150,002 - 144,000 Harunari","murorachi | A 100,001 × 1.5 = 150,002"])
+        self.assertEqual(v.out,["Map Won by murorachi | Scores - murorachi: 150002, Harunari: 144000","murorachi | A 100,001 × 1.5 = 150,002"])
         self.assertEqual(v.s["wins"]["red"],1)
 
     def test_no_multiplier(self):
@@ -192,4 +192,4 @@ class Timeouts(unittest.TestCase):
         v.s.update(key="NM1",lineup={"a":dict(uid=101,ez=True),"b":dict(uid=201,ez=False)},scores={"a":1000,"b":2000})
         v.r.advance=Mock()
         v.r.finish()
-        self.assertEqual(v.out,["NM1 | murorachi 1,000 - 2,000 Harunari"])
+        self.assertEqual(v.out,["Map Won by Harunari | Scores - murorachi: 1000, Harunari: 2000"])

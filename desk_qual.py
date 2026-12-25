@@ -50,7 +50,7 @@ class QualDesk:
         if s.get("readonly") or s.get("call") or not self.online:return False
         if msg.startswith("!mp invite "):
             return s["phase"] in ("lobby","ready") and any(
-                msg==invite(uid) and (uid not in s["visited"] or not r.checking_slots())
+                msg==invite(uid) and r.invite_missing(uid) and (uid not in s["visited"] or not r.checking_slots())
                 for uid in r.presence())
         if msg=="!mp close":return s.get("close_ok") and not s["queue"] and s["phase"]=="done"
         if msg=="!mp start 5" and (s.get("lineup_change") or s["phase"]!="starting"):return False

@@ -11,6 +11,16 @@ class PostGame(unittest.TestCase):
         v.r.advance()
         return v
 
+    def test_show_copy(self):
+        v=test_studio.Studio()
+        v.setUp()
+        v.r.c["lang"]="zh"
+        v.s.update(phase="done",wins=dict(red=5,blue=0))
+        v.r.opt["allow_tb_show"]=True
+        v.r.victory("red")
+        self.assertEqual(v.out,["murorachi | 5 - 0 | Harunari","恭喜 murorachi 赢得本场比赛！",
+            "比赛结束，感谢双方参赛！","想加打一张 TB 吗？请双方在 60 秒内输入 !tb。","!mp timer 60"])
+
     def test_vote(self):
         v=self.match()
         r=v.r

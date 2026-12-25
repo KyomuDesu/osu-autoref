@@ -48,6 +48,44 @@ def choices(desk):
         return []
     return [dict(id=x["id"],kind=x["kind"],detail=x["detail"]) for x in reversed(getattr(desk,"history",[]))]
 
+def announcements(r,previous,entries):
+    s=r.s
+    zh=r.c.get("lang")=="zh"
+    for team,action,key in reversed(s["log"][len(previous["log"]):]):
+        name=r.label(team)
+        if key:
+            yield (f"裁判已撤销 {name} 的 {action.title()}（{key}）。" if zh else
+                   f"The referee undid {name}’s {action} of {key}.")
+        else:
+            yield (f"裁判已撤销 {name} 跳过 {action.title()} 的操作。" if zh else
+                   f"The referee undid {name}’s skipped {action}.")
+    for entry in reversed(entries):
+        kind=entry["kind"]
+        old=entry["state"]
+        if kind in ("pick","ban","protect"):continue
+        if kind=="score":
+            key=entry["detail"]
+            w=old["wins"]
+            board=f"{r.label('red')} | {w['red']} - {w['blue']} | {r.label('blue')}" if not r.q else ""
+            yield (f"裁判已撤销 {key} 的成绩。" if zh else f"The referee voided the result of {key}.")
+            if board:yield board
+        elif kind=="choice":
+            changes=[a.title()+" "+r.label(t) for a,t in s["first"].items()
+                     if a in ("pick","ban") and old["first"].get(a)!=t]
+            details=" / ".join(changes) or " / ".join(a.title()+" "+r.label(t) for a,t in s.get("deciders",{}).items())
+            yield ("裁判已撤销先后手选择。" if zh else "The referee undid the order selection.")+(" | "+details if details else "")
+        elif kind=="roll":
+            points=", ".join(f"{r.label(t)}: {n}" for t,n in s["rolls"].items() if old["rolls"].get(t)!=n)
+            yield ("裁判已撤销掷点结果。" if zh else "The referee undid the roll.")+(" | "+points if points else "")
+        elif kind=="transfer":
+            label=r.label(old["turn"])
+            action=old["action"].title()
+            yield (f"裁判已撤销超时转交，仍由 {label} {action}。" if zh else f"The referee reversed the timeout transfer. {label} retains the {action}.")
+        elif kind=="late":
+            yield "裁判已撤销迟到判罚。" if zh else "The referee reversed the late penalty."
+        elif kind=="timeout":
+            yield "裁判已撤销暂停申请。" if zh else "The referee undid the timeout request."
+
 def undo(desk,token):
     r=desk.ref
     s=r.s
@@ -65,6 +103,9 @@ def undo(desk,token):
     previous.update(manual=True,phase="paused",before=phase,paused_by="ref",deadline=0,
                     left=r.opt["roll_seconds"] if phase=="roll" else r.c["ready_seconds"] if phase=="ready" else 0,
                     rewound=True,forced=False,ready_check=False,reason="")
+    posts=list(announcements(r,previous,desk.history[i:]))
+    for key in ("resume_target","published_turn","pending_review_change"):
+        previous.pop(key,None)
     s.clear()
     s.update(previous)
     r.pending_calls.clear()
@@ -75,4 +116,5 @@ def undo(desk,token):
     r.record(["undo",[(a["kind"],a["detail"]) for a in desk.history[i:]]])
     desk.history=desk.history[:i]
     desk.note("↶",entry["detail"] or entry["kind"])
+    return posts
 

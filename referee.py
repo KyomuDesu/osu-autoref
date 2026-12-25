@@ -141,7 +141,8 @@ class Ref:
             else:
                 self.pending.discard(t)
                 if hasattr(self,"hint") and (not count or was_valid):
-                    self.hint(self.label(t)+" | Please use !roll or !roll 100.")
+                    from messages import invalid_roll
+                    self.hint(invalid_roll(self.label(t),self.c.get("lang")))
         elif s["phase"] == "choice":
             m = re.fullmatch("(pick|ban) (first|second)", msg)
             if m and s["deciders"][m[1]] == t and m[1] not in s["first"]:
@@ -199,15 +200,14 @@ class Ref:
         policy=self.c.get("roll_policy","split")
         if policy=="paired" and any(k.startswith("ban") for k in self.c["draft"].split()):
             s.update(phase="choice",paired_order=high,deciders={})
-            self.send(self.label(high)+" | Pick first + Ban second / Ban first + Pick second · pick first / ban first")
+            self.prompt_choice()
             return
         if policy=="ref":
             s.update(phase="choice",deciders={},ref_order=True)
             return
         if policy=="choose" and self.c["order"]=="choice" and any(k.startswith("ban") for k in self.c["draft"].split()):
             s.update(phase="choice",choose_right=high,deciders={})
-            who=self.label(high) if hasattr(self,"label") else side(high)
-            self.send(who+" | Pick order（Pick 顺序）/ Ban order（Ban 顺序） | pick / ban")
+            self.prompt_choice()
             return
         if self.c.get("reverse_roll"): high=OTHER[high]
         s["deciders"] = {"pick":high, "ban":OTHER[high]}
@@ -218,7 +218,21 @@ class Ref:
         else:
             s["phase"] = "choice"
             from messages import order_prompt
-            self.send(order_prompt(self.label(high) if hasattr(self,"label") else side(high),"pick"))
+            self.send(order_prompt(self.label(high) if hasattr(self,"label") else side(high),"pick",self.c.get("lang")))
+
+    def prompt_choice(self):
+        from messages import order_prompt
+        s=self.s
+        if high:=s.get("paired_order"):
+            self.send(self.label(high)+(" | 选择先 Pick 或先 Ban" if self.c.get("lang")=="zh" else " | Pick first or Ban first")+" | pick first / ban first")
+        elif high:=s.get("choose_right"):
+            who=self.label(high) if hasattr(self,"label") else side(high)
+            self.send(who+(" | 选择决定 Pick 顺序或 Ban 顺序" if self.c.get("lang")=="zh" else " | Pick order / Ban order")+" | pick / ban")
+        elif not s.get("ref_order"):
+            for action,team in s.get("deciders",{}).items():
+                if action not in s["first"]:
+                    self.send(order_prompt(self.label(team),action,self.c.get("lang")))
+                    break
 
     def advance(self):
         s = self.s

@@ -125,7 +125,7 @@ class Qualifiers(Groups,Engine):
         name=slot["name"] if slot else self.display.get(str(uid),name)
         if kind=="dc":self.s.setdefault("dc_notices",{})[key[0]]=True
         self.sent.add(key)
-        self.tell(name.replace(" ","_"),zh if self.c.get("lang")=="zh" and kind not in ("current","timeout") else en,kind)
+        self.tell(name.replace(" ","_"),zh if self.c.get("lang")=="zh" else en,kind)
 
     def setup(self):
         if not self.s.get("opening_sent"):
@@ -171,7 +171,8 @@ class Qualifiers(Groups,Engine):
     def acknowledge(self,name):
         live=self.s["phase"] in ("playing","starting")
         message="已收到裁判请求，请继续完成本局。" if self.c.get("lang")=="zh" else "A referee has been notified. Please finish the current map."
-        self.tell(name.replace(" ","_"),message if live else "Referee requested.","ack")
+        if not live:message="已呼叫人工裁判。" if self.c.get("lang")=="zh" else "Referee requested."
+        self.tell(name.replace(" ","_"),message,"ack")
 
     def release(self):
         s=self.s
@@ -277,6 +278,7 @@ class Qualifiers(Groups,Engine):
         for uid in list(self.next_invite):
             if uid not in missing:self.next_invite.pop(uid)
         for uid in missing:
+            if not self.invite_missing(uid):continue
             if not s["makeup"] and uid not in s["visited"]:continue
             due,n=self.next_invite.get(uid,(0,0))
             if now<max(due,s.get("invited_at",{}).get(str(uid),-1000)+30):continue
@@ -399,7 +401,8 @@ class Qualifiers(Groups,Engine):
             if (not s["makeup"] and self.eligible(rows,False)
                     and s.get("ready_notice")!=s.get("attempt")
                     and any(not v.get("ready") for v in rows.values())):
-                self.tell(None,s["key"]+" | Ready up","ready")
+                from messages import ready_text
+                self.tell(None,ready_text(s["key"],self),"ready")
                 s["ready_notice"]=s["attempt"]
         minimum=max(1,len(self.active_players()))
         super().verify(a)

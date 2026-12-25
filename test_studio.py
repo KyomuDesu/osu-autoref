@@ -19,22 +19,23 @@ class Studio(TestCase):
     def test_announcements(self):
         r=self.r
         r.begin()
-        base="murorachi | 0 - 0 | Harunari // Best of 13 - "
-        index=self.out.index(base+"First Ban: Harunari")
-        self.assertTrue(self.out[index+1].startswith("Current Mappool: NM1 "))
+        base="murorachi | 0 - 0 | Harunari // BO13"
+        index=self.out.index(base)
+        self.assertTrue(self.out[index+1].startswith("Available maps: nm1,"))
         r.player("a","nm1")
         r.player("b","play nm1")
         self.assertFalse(self.s["used"])
         r.player("b","Nm1")
-        self.assertIn(base+"Next Ban: murorachi",self.out)
+        self.assertIn("Waiting for murorachi's Ban...",self.out)
         for t in "aba": r.player(t,r.legal()[0])
-        self.assertIn(base+"First Pick: Harunari",self.out)
+        self.assertIn("Waiting for Harunari's Pick...",self.out)
         self.s.update(wins={"red":6,"blue":6},step=16)
         r.advance()
-        self.assertIn("murorachi | 6 - 6 | Harunari // We're going to Tiebreaker! Pick: Harunari",self.out)
+        self.assertIn("murorachi | 6 - 6 | Harunari // BO13",self.out)
+        self.assertIn("We're going to Tiebreaker!",self.out)
         self.s["wins"]["red"]=7
         r.advance()
-        self.assertEqual(self.out[-3],"murorachi | 7 - 6 | Harunari // murorachi wins! GGWP")
+        self.assertEqual(self.out[-5:-2],["murorachi | 7 - 6 | Harunari","murorachi IS THE WINNER!","The match has concluded. Thanks for playing!"])
         self.assertEqual(self.out[-1],"!mp timer 60")
 
     def test_protect(self):

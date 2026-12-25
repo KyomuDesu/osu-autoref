@@ -214,7 +214,7 @@ class RoomSync(unittest.TestCase):
         self.r.manual(False)
         self.assertEqual(self.s["phase"],"draft")
         self.assertEqual(self.s["turn"],"blue")
-        self.assertTrue(any("Current Mappool" in m for m in self.out))
+        self.assertTrue(any("可 Pick 的图: " in m for m in self.out))
 
     def test_manual_disagreement(self):
         self.r.manual(True)
@@ -230,9 +230,9 @@ class RoomSync(unittest.TestCase):
             self.r.last_notice=None
             self.out.clear()
             self.r.prompt()
-            pool=next(m.split(": ")[-1].split() for m in self.out if "Current Mappool" in m)
-            self.assertIn("HD2",pool)
-            self.assertNotIn("HD1",pool)
+            pool=next(m.split(": ")[-1].split(",") for m in self.out if f"可 {action.title()} 的图: " in m)
+            self.assertEqual(pool,[k.lower() for k in self.r.legal()])
+            self.assertNotIn("hd1",pool)
             self.assertNotIn("HD2",self.r.legal())
 
     def test_help(self):

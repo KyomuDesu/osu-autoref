@@ -8,6 +8,18 @@ class Qualifier:
         return [uid for original,uid in zip(self.c["teams"]["players"],self.teams["players"])
                 if roster_key(original) not in removed and uid not in self.s.get("absent",[])]
 
+    def invite_missing(self,uid):
+        if self.attendance_state(uid)!="away":return False
+        # Match a nickname-only JOIN against previously verified aliases.
+        key=norm(uid) if isinstance(uid,str) else None
+        bound=self.names.get(key,uid)
+        display=self.display.get(str(bound))
+        for slot in self.s.get("slots",[]):
+            name=norm(slot["name"])
+            if slot.get("uid")==bound or self.names.get(name)==bound:return False
+            if display and norm(display)==name:return False
+        return True
+
     def attendance_state(self,uid):
         # A JOIN carries a nickname only. A settings row is authoritative.
         slots=self.s.get("slots",[])

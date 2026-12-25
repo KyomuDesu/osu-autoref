@@ -1,5 +1,4 @@
-- Browse tournaments by page and drag across pages to reorder them. Updated settings, number fields and dialog layouts.
-- Fixed the missing map multiplier shortcut when switching stages.
-- Disconnect, make-up and score review alerts follow the interface language independently of room announcements.
-- Choose automatic updates on first launch. View release notes after updates and keep one previous app and data backup.
-- Data moves to RefData. After verification on the next launch, the old RefData7 folder goes to the Recycle Bin.
+- The lobby now sees which actions the referee undid. When automation resumes, players see whose turn it is and which maps are available.
+- Publishing a correction repeats the current turn even when the score stays the same.
+- Re-invites go only to players who are still missing.
+- Updated English and Chinese announcements. Scores, available maps and the next turn appear on separate lines.

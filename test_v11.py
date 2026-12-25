@@ -200,7 +200,7 @@ class DeskRegression(unittest.TestCase):
         data["p2"]["metadata"]="DoubleTime"
         v.r.verify(dict(rows=data,id="111",purpose="start",mode="teammode:headtohead,wincondition:scorev2",mods=set(v.r.mods())))
         self.assertNotIn("!mp start 5",v.out)
-        self.assertTrue(any("change mods" in msg for _,msg in v.pm))
+        self.assertTrue(any("不允许开启 Double Time，请更换 Mod。" in msg for _,msg in v.pm))
 
 
 

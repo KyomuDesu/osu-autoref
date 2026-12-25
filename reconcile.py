@@ -80,7 +80,7 @@ def plan(r,d):
         check(shadow.legal(),"无合法图 / No legal options")
     if target[0]=="ready":p["key"]=target[1]
     p.update(phase="paused",before=target[0],left=s.get("left",0) if same else 0,deadline=0,manual=True,review_seq=s.get("review_seq",0)+1,
-             resume_target=None if same and not s.get("resume_target") else list(target),scores={},lineup={},incident=[],forced=False,reason="",ready_check=False)
+             resume_target=None if same and not s.get("resume_target") and not s.get("rewound") else list(target),scores={},lineup={},incident=[],forced=False,reason="",ready_check=False)
     for k in ("call","reload_map","ref_order","rewound","forfeit","winner","start_sent","needs_sync"):p.pop(k,None)
     return p,dict(wins=p["wins"],target=target,same=same,queued=p.get("extra_time",[]),active=p.get("extra_active"),left=p["left"])
 

@@ -58,7 +58,7 @@ class Groups:
                 groups.setdefault(j["name"],[]).append(code)
             for n,codes in groups.items():
                 if n.isdigit() and n not in self.display.values():continue
-                self.whisper(n,"待补谱面："+"、".join(codes)+"。请按邀请顺序入场。","Make-up maps: "+", ".join(codes)+". Please wait for an invite before joining.","list")
+                self.whisper(n,"待补谱面："+", ".join(codes)+"。请按邀请顺序入场。","Make-up maps: "+", ".join(codes)+". Please wait for an invite before joining.","list")
             s["summary_sent"]=True
         extra=[v for v in s.get("slots",[]) if v.get("uid") not in self.targets()]
         if extra:

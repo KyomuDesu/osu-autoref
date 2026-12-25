@@ -193,8 +193,15 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 return
             if s["phase"]=="paused":
                 s.update(phase=s["before"],tb_votes=[])
-                if s.pop("rewound",False) and s["phase"]=="draft":
+                rewound=s.pop("rewound",False)
+                if rewound and s["phase"]=="draft":
+                    s.pop("private_wait",None)
                     self.prompt()
+                elif rewound and s["phase"]=="roll":
+                    self.send("Captains, use !roll once each (default 100).")
+                    self.arm(self.opt["roll_seconds"])
+                elif rewound and s["phase"]=="choice":
+                    self.prompt_choice()
                 elif s["phase"]=="ready" and s.get("reload_map") and not self.q:
                     s.pop("reload_map")
                     self.select(s["key"])
@@ -372,8 +379,19 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         s.pop("private_wait",None)
         self.advance()
 
+    def turn_id(self):
+        s=self.s
+        return [s["step"],s["action"],s["turn"],self.legal()]
+
     def prompt(self):
         s=self.s
+        published=s.pop("published_turn",None)
+        if published and published==self.turn_id():
+            if s["action"]=="protect" and self.c.get("protect_first")=="private":
+                s["private_wait"]=s["step"]
+            else:
+                self.timer("draft_seconds")
+                return
         form=self.protect_form()
         if form:
             if form["entries"] or all(skip for _,skip in form["tokens"]):
@@ -393,20 +411,11 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             else:
                 self.review("No legal pick")
             return
-        self.announce()
-        prefix="Current Mappool: "
-        line=prefix
-        for k in self.pool:
-            if k=="TB" or k in s["used"]:continue
-            if len(line)>315:
-                self.send(line.strip())
-                line=prefix
-            line+=k+" "
-        self.send(line.strip())
-        self.timer("draft_seconds")
         if s["step"]==0 and self.opt["pause_count"] and self.opt["reminder"]:
             self.send("Need a break? Type !timeout. Use !ref for referee help.")
             self.notice=self.clock()
+        self.announce(options=options)
+        self.timer("draft_seconds")
 
     def advance(self):
         self.s.pop("extra_active",None)
@@ -427,6 +436,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if sum(a=="protect" for _,a,_ in log)%2:return
         pair=log[-2:]
         if len(pair)==2 and all(a=="protect" for _,a,_ in pair):
+            if self.c.get("lang")=="zh":
+                return "Protect | "+" | ".join(self.label(t)+": "+(k or "跳过") for t,_,k in pair)
             return "Protect | "+" | ".join(self.label(t)+": "+(k or "Skip") for t,_,k in pair)
 
     def skip(self):
@@ -447,7 +458,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.s.pop("extra_active",None)
         self.last_notice=None
         self.s.update(ready_check=False,warned=False,incident=[],started=0,forced=False,extended=False,attempt=self.s.get("attempt",0)+1)
-        if k=="TB" and not self.s.get("tb_show"): self.announce(True)
+        if k=="TB" and not self.s.get("tb_show") and self.s.pop("published_tb",None)!=self.board(): self.announce(True)
         super().select(k)
         from messages import fm_notice
         for notice in fm_notice(self,k):
@@ -694,7 +705,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 if t!=s["choose_right"] or msg not in ("pick","ban"): return
                 s.pop("choose_right")
                 s["deciders"]={msg:t,("ban" if msg=="pick" else "pick"):OTHER[t]}
-                self.send(order_prompt(self.label(t),msg))
+                self.send(order_prompt(self.label(t),msg,self.c.get("lang")))
                 return
             action=next((key for key in s["deciders"] if key not in s["first"]),None)
             if not action or s["deciders"][action]!=t: return
@@ -707,7 +718,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                     self.advance()
                 else:
                     nxt=next(k for k in s["deciders"] if k not in s["first"])
-                    self.send(order_prompt(self.label(s["deciders"][nxt]),nxt))
+                    self.send(order_prompt(self.label(s["deciders"][nxt]),nxt,self.c.get("lang")))
             return
         if p=="draft" and (s.get("extra_time") or s.get("extra_active") or s.get("break_issue")):return
         if p=="draft" and s["action"]=="protect" and self.c.get("protect_first")=="private":return
@@ -913,19 +924,22 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             self.nf_notice=None
             return False
         who=", ".join(sorted(missing))
-        problem=f"{who} | Please enable NF."
+        nf="请开启 NF。" if self.c.get("lang")=="zh" else "Please enable NF."
+        problem=f"{who} | {nf}"
         s["block" if self.q else "check_error"]=problem
         notice=(s.get("attempt"),s["key"],who)
         if getattr(self,"nf_notice",None)!=notice:
             self.nf_notice=notice
             if self.q and hasattr(self,"tell"):
-                for name in missing:self.tell(name.replace(" ","_"),"FM | Please enable NF.","notice")
+                for name in missing:self.tell(name.replace(" ","_"),"FM | "+nf,"notice")
             else:self.send(problem)
         return True
 
     def invalid_mod(self,v,key=None):
         if self.is_tb_show(key or self.s.get("key")):return None
-        tokens=set(re.findall("[a-z]+",v.get("metadata","").lower()))
+        meta=re.sub(r"\b(sudden\s+death|double\s+time|half\s+time|spun\s+out|touch\s+device|target\s+practice|fade\s+in)\b",
+                    lambda m:"".join(m[0].split()),v.get("metadata","").lower())
+        tokens=set(re.findall(r"[a-z]+[0-9]*",meta))
         invalid=tokens-set("team blue red host nofail nf hidden hd hardrock hr easy ez ezhd hdez hdhr none".split())
         if invalid:return "/".join(sorted(invalid))
         if v.get("ez") and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):return "EZ"
@@ -1073,8 +1087,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                     notice=(s.get("attempt"),name,reason)
                     if getattr(self,"mod_notice",None)!=notice:
                         self.mod_notice=notice
-                        if self.q and hasattr(self,"tell"):self.tell(name,f"{who} | {reason} is not allowed. Please change mods.","notice")
-                        else:self.send(f"{who} | {reason} is not allowed. Please change mods.")
+                        from messages import mod_warning
+                        warning=mod_warning(who,reason,self.c.get("lang"))
+                        if self.q and hasattr(self,"tell"):self.tell(name,warning,"notice")
+                        else:self.send(warning)
                     return
             if self.opt["fm_quota"] and s["key"].startswith("FM"):
                 for side in self.teams:
@@ -1085,6 +1101,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                         count=self.opt.get("fm_min",2)
                         requirement=(f"{count} Mod · "+need+" + "+hr) if self.c["size"]>1 else "1 Mod"
                         problem=self.label(side)+" needs "+requirement+". Please change mods."
+                        if self.c.get("lang")=="zh":
+                            quota=f"至少需要 {count} 个 Mod 位，其中须有 {need} 和 {hr}" if self.c["size"]>1 else "至少需要开启一种 Mod"
+                            problem=f"{self.label(side)} | {quota}，请更换 Mod。"
                         if not self.q:s["check_error"]=problem
                         if getattr(self,"mod_notice",None)!=problem:self.send(problem)
                         self.mod_notice=problem
@@ -1290,7 +1309,15 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
 
     def announce_scores(self,totals,details):
         from decimal import Decimal
-        self.send(f"{self.s['key']} | {self.label('red')} {totals['red']:,} - {totals['blue']:,} {self.label('blue')}")
+        zh=self.c.get("lang")=="zh"
+        winner=self.label(max(("red","blue"),key=totals.get))
+        if totals["red"]==totals["blue"]:
+            result="本图平局" if zh else "Map tied"
+        else:
+            result=f"本图 {winner} 获胜" if zh else f"Map Won by {winner}"
+        scores=", ".join(f"{self.label(t)}: {totals[t]}" for t in ("red","blue"))
+        heading="得分" if zh else "Scores"
+        self.send(f"{result} | {heading} - {scores}")
         for side in ("red","blue"):
             items=[]
             for row in details:
@@ -1302,11 +1329,17 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def board(self):
         r,b=self.label("red"),self.label("blue")
         w=self.s["wins"]
-        return f"{r} | {w['red']} - {w['blue']} | {b} // "
+        return f"{r} | {w['red']} - {w['blue']} | {b}"
 
     def victory(self,w,ff=False):
-        end=" wins by default" if ff else " wins! GGWP"
-        self.send(self.board()+self.label(w)+end)
+        zh=self.c.get("lang")=="zh"
+        winner=self.label(w)
+        if self.s.pop("published_final",None)!=self.board():self.send(self.board())
+        if ff:
+            self.send(f"{winner} 默认获胜。" if zh else f"{winner} wins by default.")
+        else:
+            self.send(f"恭喜 {winner} 赢得本场比赛！" if zh else f"{winner} IS THE WINNER!")
+        self.send("比赛结束，感谢双方参赛！" if zh else "The match has concluded. Thanks for playing!")
         self.start_close(not ff and self.opt.get("allow_tb_show") is True and "TB" in self.pool)
 
     def start_close(self,offer=False):
@@ -1316,7 +1349,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         zh=self.c.get("lang")=="zh"
         s.update(show_offer=offer,show_votes=[],close_at=self.clock()+60)
         if offer:
-            self.send("想玩 TB Show？双方请在 60 秒内输入 !tb，否则房间将自动关闭。" if zh else "TB Show? Both teams have 60s to type !tb before the room closes.")
+            self.send("想加打一张 TB 吗？请双方在 60 秒内输入 !tb。" if zh else "Want to play the Tie Breaker map for fun? Both teams have 60s to type !tb.")
         else:
             text="房间将在 60 秒后关闭。" if zh else "Room closes in 60s."
             if self.q:self.tell(None,("资格赛结束，感谢各位参赛！" if zh else "Qualifiers complete. Thanks for playing! ")+text)
@@ -1335,7 +1368,11 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         s["show_votes"].append(side)
         for team in ("red","blue"):
             status="Yes" if team in s["show_votes"] else "Waiting"
-            self.send(f"TB Show | {self.label(team)} · {status}")
+            if self.c.get("lang")=="zh":
+                status="已同意" if team in s["show_votes"] else "等待确认"
+                self.send(f"TB 表演赛 | {self.label(team)} · {status}")
+            else:
+                self.send(f"TB Show | {self.label(team)} · {status}")
         if len(s["show_votes"])==2:
             s.pop("close_at")
             s.update(show_offer=False,tb_show=True)
@@ -1350,17 +1387,27 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             self.announce_scores(totals,players)
             self.start_close()
 
-    def announce(self,tb=False):
+    def announce(self,tb=False,options=None):
         s=self.s
+        zh=self.c.get("lang")=="zh"
+        rolls=s.get("rolls",{})
+        if not tb and not s["log"] and s["action"]=="ban" and all(t in rolls for t in ("red","blue")):
+            self.send(("，" if zh else ", ").join(
+                f"{self.label(t)} 掷出 {rolls[t]} 点" if zh else f"{self.label(t)}'s roll: {rolls[t]}"
+                for t in ("red","blue")))
+        else:
+            self.send(self.board()+f" // BO{self.c['bo']}")
         if tb:
-            who=self.label(s["first"].get("pick","red"))
-            self.send(self.board()+"We're going to Tiebreaker! Pick: "+who)
+            self.send("进入 TB！" if zh else "We're going to Tiebreaker!")
             return
-        act=s["action"]
-        first=not any(a==act for t,a,k in s["log"])
-        word=("First " if first else "Next ")+act.title()+": "
-        prefix=self.board()+("Best of "+str(self.c["bo"])+" - ")
-        self.send(prefix+word+self.label(s["turn"]))
+        for line in self.turn_lines(self.legal() if options is None else options):
+            self.send(line)
+
+    def turn_lines(self,options):
+        from messages import available_maps
+        yield from available_maps(self,options)
+        name,action=self.label(self.s["turn"]),self.s["action"].title()
+        yield f"等待 {name} 的 {action}…" if self.c.get("lang")=="zh" else f"Waiting for {name}'s {action}..."
 
     def seat(self,rows):
         n=self.c["size"]

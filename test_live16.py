@@ -285,10 +285,10 @@ class Live(unittest.TestCase):
         self.assertFalse(self.pm)
         self.verify([1,2],ready=False)
         self.verify([1,2],ready=False)
-        self.assertEqual(self.pm,[(None,"[AutoRef] NM1 | Ready up")])
+        self.assertEqual(self.pm,[(None,"[AutoRef] NM1 | 请各位选手准备。")])
         self.play([1,2])
         self.verify([1,2],ready=False)
-        self.assertEqual(self.pm[-1],(None,"[AutoRef] HD1 | Ready up"))
+        self.assertEqual(self.pm[-1],(None,"[AutoRef] HD1 | 请各位选手准备。"))
 
     def test_ready_no_repeat_during_makeup(self):
         self.short([1])
@@ -296,7 +296,7 @@ class Live(unittest.TestCase):
         self.play([1,2])
         self.play([1,2])
         self.verify([2],ready=False)
-        self.assertEqual([(n,m) for n,m in self.pm if "Ready up" in m],[("P2","[AutoRef] NM1 | Ready up")])
+        self.assertEqual([(n,m) for n,m in self.pm if "请入场准备" in m],[("P2","[AutoRef] 本局补打 NM1，请入场准备。")])
 
     def test_silent(self):
         self.r.setup()
@@ -378,8 +378,8 @@ class Live(unittest.TestCase):
         self.assertEqual(self.pm[0][0],"P1")
     def test_public_text(self):
         from messages import public_text
-        self.assertEqual(public_text("HD3 | Ready up!",self.r),"[AutoRef] HD3 | Ready up")
-        self.assertEqual(public_text("Auto Roll · Red · 20",self.r),"[AutoRef] Auto Roll · Red · 20")
+        self.assertEqual(public_text("HD3 | Ready up!",self.r),"[AutoRef] HD3 | 请各位选手准备。")
+        self.assertEqual(public_text("Auto Roll · Red · 20",self.r),"[AutoRef] 自动掷点 · Red · 20")
     def test_zh_regular(self):
         from messages import public_text
         from engine import Engine
@@ -388,9 +388,9 @@ class Live(unittest.TestCase):
         out=[]
         r=Engine(c,lambda m:out.append(public_text(m,r)))
         r.begin()
-        self.assertTrue(any(m.startswith("[AutoRef] BP Rules |") for m in out))
-        index=next(i for i,v in enumerate(out) if "Best of 9 - First Ban" in v)
-        self.assertIn("Current Mappool:",out[index+1])
+        self.assertTrue(any(m.startswith("[AutoRef] BP 规则 |") for m in out))
+        index=next(i for i,v in enumerate(out) if "// BO9" in v)
+        self.assertIn("可 Ban 的图:",out[index+1])
     def test_advance_after_abort(self):
         self.r.begin()
         self.verify([1,2])

@@ -1,4 +1,4 @@
-# AutoRef · beta v1.3.2
+# AutoRef · beta v1.3.3
 
 **中文** | [English](./README.en.md)
 
@@ -6,7 +6,7 @@
 
 AutoRef 是一款运行在 Windows 上的 osu! 自动裁判工具。你可以用自己的 IRC 账号执裁资格赛和正赛。
 
-[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.2/AutoRef-Beta-v1.3.2.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.2) · [Kyomu's Desktop 文章](https://kyomu.me/articles/9/)
+[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.3/AutoRef-Beta-v1.3.3.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.3) · [Kyomu's Desktop 文章](https://kyomu.me/articles/9/)
 
 目前仍是 beta 阶段，比赛期间请安排裁判值守。
 
@@ -64,5 +64,5 @@ Windows x64 · Python 3.12，推荐使用独立虚拟环境。
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v1.3.2.exe --self-test
+.\dist\AutoRef-Beta-v1.3.3.exe --self-test
 ```

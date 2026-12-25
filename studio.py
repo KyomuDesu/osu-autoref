@@ -216,9 +216,16 @@ class Desk(QualDesk,Simulation):
         else:
             self.link.out.put(m)
 
+    def publish_decisions(self,posts):
+        for text in posts:
+            if self.link:self.link.manual.put((None,"[AutoRef] "+text,"manual"))
+            else:self.note("↗","[AutoRef] "+text)
+
     def _valid(self,m):
         s=self.ref.s
         if s.get("closed") or s.get("manual") or not self.guard_message(m): return False
+        if m.startswith("!mp invite ") and not self.ref.q:
+            return any(invite(uid)==m and self.ref.invite_missing(uid) for team in self.ref.teams.values() for uid in team)
         if m=="!mp close":return s["phase"]=="done" and bool(s.get("closing")) and not s.get("call")
         if m=="!mp aborttimer": return True
         if m=="!mp abort": return s["phase"]=="aborting"
@@ -788,9 +795,10 @@ class Desk(QualDesk,Simulation):
         if op in ("review_preview","review_apply"):
             import reconcile
             if op=="review_preview":return reconcile.plan(r,d)[1]
-            summary=reconcile.plan(r,d)[0]
+            summary,review=reconcile.plan(r,d)
             posts=[]
             if d.get("publish"):
+                from messages import corrected_action,corrected_winner
                 for i,(team,action,code) in enumerate(summary["log"]):
                     entry=[team,action,code]
                     if action=="protect" and r.c.get("protect_first")=="private":
@@ -798,7 +806,7 @@ class Desk(QualDesk,Simulation):
                         if pair and s["log"][i-1:i+1]!=summary["log"][i-1:i+1]:posts.append(pair)
                         continue
                     if i<len(s["log"]) and list(s["log"][i])==entry:continue
-                    posts.append(f"{action.title()} | {r.label(team)}: {code or 'Skip'}")
+                    posts.append(corrected_action(r,action,team,code))
                 for i,row in enumerate(summary["results"]):
                     old=s["results"][i] if i<len(s["results"]) else {}
                     totals=old.get("totals",{})
@@ -806,14 +814,29 @@ class Desk(QualDesk,Simulation):
                     if not previous and totals.get("red")!=totals.get("blue"):
                         previous=max(("red","blue"),key=totals.get)
                     if row.get("winner") and (old.get("key"),previous)!=(row["key"],row["winner"]):
-                        posts.append(row["key"]+" | "+r.label(row["winner"])+" wins")
-                if posts or summary["wins"]!=s["wins"]:
-                    w=summary["wins"]
-                    posts.append(f"{r.label('red')} | {w['red']} - {w['blue']} | {r.label('blue')}")
+                        posts.append(corrected_winner(r,row["key"],row["winner"]))
+                for team,action,code in reversed(s["log"][len(summary["log"]):]):
+                    detail=corrected_action(r,action,team,code)
+                    posts.append(("裁判已撤销" if r.c.get("lang")=="zh" else "The referee undid")+" | "+detail)
             reconcile.apply(r,d)
-            for text in posts:
-                if self.link:self.link.manual.put((None,"[AutoRef] "+text,"manual"))
-                else:self.note("↗","[AutoRef] "+text)
+            for field in ("published_turn","published_final","published_tb"):s.pop(field,None)
+            if d.get("publish"):
+                target=review["target"]
+                posts.append(r.board() if target[0]=="done" else r.board()+f" // BO{r.c['bo']}")
+                if target[0]=="draft":
+                    if target[1]=="protect" and r.c.get("protect_first")=="private":
+                        posts.append("请等待裁判录入双方的 Protect。" if r.c.get("lang")=="zh" else "Waiting for the referee to enter both teams’ Protects.")
+                    else:
+                        posts.extend(r.turn_lines(r.legal()))
+                    if s.get("resume_target"):s["published_turn"]=r.turn_id()
+                elif target[0]=="done":
+                    s["published_final"]=r.board()
+                elif target[0]=="ready" and target[1]=="TB":
+                    posts.append("进入 TB！" if r.c.get("lang")=="zh" else "We're going to Tiebreaker!")
+                    if s.get("resume_target"):s["published_tb"]=r.board()
+                elif target[0]=="ready":
+                    posts.append(("当前谱面 | " if r.c.get("lang")=="zh" else "Current map | ")+target[1])
+                self.publish_decisions(posts)
             s.pop("pending_review_change",None)
             self.history=[]
             self._save()
@@ -821,14 +844,17 @@ class Desk(QualDesk,Simulation):
         if op=="order_entry":
             check(not s.get("manual") and not s.get("call"),"Automation paused")
             check(s.get("ref_order") and s["phase"]=="choice" and all(d[k] in ("red","blue") for k in ("pick","ban")),"Invalid order")
-            s.pop("ref_order")
-            s["first"]={k:d[k] for k in ("pick","ban")}
-            r.send("Pick order: "+r.label(d["pick"])+" first | Ban order: "+r.label(d["ban"])+" first")
-            r.advance()
+            def confirm_order():
+                s.pop("ref_order")
+                s["first"]={k:d[k] for k in ("pick","ban")}
+                pick,ban=r.label(d["pick"]),r.label(d["ban"])
+                r.send(f"{pick} 先 Pick | {ban} 先 Ban" if r.c.get("lang")=="zh" else f"{pick} picks first | {ban} bans first")
+                r.advance()
+            checkpoints(self,confirm_order)
             self._save()
             return self._state()
         if op=="protect_entry":
-            r.enter_protects(d["step"],d["entries"])
+            checkpoints(self,r.enter_protects,d["step"],d["entries"])
             self._save()
             return self._state()
         if op=="force_close":
@@ -862,7 +888,7 @@ class Desk(QualDesk,Simulation):
         if s.get("manual"):
             check(op in ("manual","send","adjust","undo","close","roster","walkins","align"),"当前为人工接管 / Manual control")
         if op=="undo":
-            undo(self,d["id"])
+            self.publish_decisions(undo(self,d["id"]))
         elif op=="adjust":
             check(s.get("manual") and not r.q and s["phase"]=="paused" and s["before"] in ("draft","ready","roll","choice"),"Pause between maps first")
             vals=[d["red"],d["blue"]]
@@ -969,7 +995,8 @@ class Desk(QualDesk,Simulation):
         elif op=="begin": r.inspect("begin")
         elif op=="sync": r.inspect("start" if s["phase"]=="ready" else "sync")
         elif op=="reinvite":
-            for v in (r.presence() if r.q else sum(r.teams.values(),[])): self._send(invite(v))
+            for v in (r.presence() if r.q else sum(r.teams.values(),[])):
+                if r.invite_missing(v):self._send(invite(v))
         elif op=="replay" and s.get("key") and s["phase"] in ("review","settle","ready"):
             if r.q:
                 check(not s.get("needs_sync"),"请先同步进度")
@@ -1000,7 +1027,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.3.2",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.3.3",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

@@ -8,7 +8,7 @@ ZH={
 "Need a break? Type !timeout. Use !ref for referee help.":"申请暂停请输入 !timeout，呼叫裁判请输入 !ref。",
 "Referee called. Automation on hold. Finish any active play.":"已通知裁判。本局如已开始，请继续比赛。",
 "Resumed.":"比赛继续。",
-"Timeout unavailable.":"当前无法再申请暂停。",
+"Timeout unavailable.":"暂停次数用尽。",
 "Timeouts do not extend check-in. Use !ref for assistance.":"暂停不延长签到时间。如需裁判协助，请输入 !ref。",
 "Other captain: !timeout to agree":"请另一方队长发送 !timeout 确认。",
 "Captains, use !roll once each (default 100).":"请双方队长输入 !roll 决定顺序。",
@@ -59,37 +59,107 @@ def translate(m,r):
 
 
 def public_text(m,r):
-    """The room language affects announcements. Short calls stay in English."""
+    zh=r.c.get("lang")=="zh"
+    if zh:
+        m={
+            "Timeout unavailable.":ZH["Timeout unavailable."],
+            "TB | Timeouts disabled.":"TB | 不允许暂停。",
+            "Resumed.":"比赛继续。",
+            "Both captains must join before the roll.":"请双方队长入场后再掷点。",
+            "Qualifiers complete. Thank you!":"资格赛已结束，感谢参与！",
+            "Waiting for full roster and Ready. Use !timeout for a break or !ref for help.":"请等待选手到齐并准备。输入 !timeout 申请暂停，输入 !ref 呼叫裁判。",
+            "Make-up time expired. Waiting for the referee. Nobody will be kicked.":"补图等待时间已到，请等待裁判处理。",
+            "An absent player is in the room. Please contact the referee.":"标记为缺席的选手已入场，请联系裁判。",
+        }.get(m,m)
     if m.startswith("[AutoRef] "):return m
-    if m.startswith("Referee review:"):m="Referee review requested."
-    elif " | Replay " in m:m="Replay: "+m.split(" | Replay ")[-1]
+    if m.startswith("Referee review:"):m="请裁判核对比赛情况。" if zh else "Referee review requested."
+    elif " | Replay " in m:m=("重新打 " if zh else "Replay: ")+m.split(" | Replay ")[-1]
     elif m=="Use !ref for referee help.":m="输入 !ref 呼叫裁判。" if r.c.get("lang")=="zh" else m
-    elif m=="Paused by system.":m="Match paused."
-    elif m=="Time expired. Referee, please check.":m="Time expired."
+    elif m=="Paused by system.":m="比赛暂停。" if zh else "Match paused."
+    elif m=="Time expired. Referee, please check.":m="倒计时结束。" if zh else "Time expired."
     elif m=="Disconnect recorded. Keep score evidence.":m="有选手掉线，请保留本局成绩截图。" if r.c["lang"]=="zh" else "A player disconnected. Please take a screenshot of your score."
     elif m=="Check beatmap, mods and ScoreV2. Ref: reload settings.":m="请裁判核对谱面、Mod 和计分方式。" if r.c["lang"]=="zh" else "Referee, please check the map, mods and scoring mode."
-    elif " · Skip " in m:m=m.rsplit(" · Skip ",1)[0]+" | "+m.rsplit(" · Skip ",1)[1].title()+" skipped."
+    elif not zh and " · Skip " in m:m=m.rsplit(" · Skip ",1)[0]+" | "+m.rsplit(" · Skip ",1)[1].title()+" skipped."
     elif m=="Referee called. Automation on hold. Finish any active play.":
         m="已请求裁判协助。如本局已开始，请继续比赛。" if r.c["lang"]=="zh" else "A referee has been notified. If the map has started, please finish it."
     elif m=="Need a break? Type !timeout. Use !ref for referee help.":m="输入 !timeout 申请暂停，申请人或裁判可用 !unpause 提前结束。输入 !ref 呼叫裁判。" if r.c.get("lang")=="zh" else "Use !timeout for a break. The requester or a referee can end it with !unpause. Use !ref for help."
-    elif m=="Captains, use !roll once each (default 100).":m="Please use !roll." if r.c.get("size")==1 else "Captains, please use !roll."
-    elif m=="Tie. Both captains !roll again.":m="It's a tie. Please use !roll again."
+    elif m=="Captains, use !roll once each (default 100).":
+        solo=r.c.get("size")==1
+        m=("请双方输入 !roll。" if solo else "请双方队长输入 !roll。") if zh else ("Please use !roll." if solo else "Captains, please use !roll.")
+    elif m=="Tie. Both captains !roll again.":m="双方点数相同，请重新输入 !roll。" if zh else "It's a tie. Please use !roll again."
     elif m=="Waiting for the correct lineup to ready up.":return ""
-    elif m.startswith("Check lineup and colour: "):m=r.label(m.split(": ")[1])+" | Please check your lineup and team colours."
-    elif m.startswith("Paused by referee."):m="Referee pause."
-    elif m.startswith("DC: !rematch within"):pass
+    elif m.startswith("Check lineup and colour: "):m=r.label(m.split(": ")[1])+(" | 请查看队列和队伍颜色。" if zh else " | Please check your lineup and team colours.")
+    elif m in ("Paused by referee.","Paused by tech."):m="裁判实施技术暂停。" if zh else "Referee pause."
+    elif zh and m.startswith("Paused by system for "):m="比赛暂停 "+m.split()[-1][:-2]+" 秒。"
+    elif zh and m.startswith("Paused by "):m=translate(m,r)
+    elif zh and m.startswith("DC: !rematch within"):m="选手掉线，请在 "+m.split()[-1][:-1]+" 秒内输入 !rematch 申请重赛。"
+    elif zh and m.startswith("Auto Roll · "):m=m.replace("Auto Roll · ","自动掷点 · ",1)
+    elif zh and " · Skip " in m:
+        name,action=m.rsplit(" · Skip ",1)
+        m=f"{name} | 跳过 {action.title()}"
     elif m.startswith("Start: "):
         if r.c["lang"]=="zh":
-            for a,b in [("Start: ","开赛时间："),("loss of one ban and one protect","各扣一次 Ban 和 Protect"),("loss of one protect","扣一次 Protect"),("loss of one ban","扣一次 Ban"),("warning","警告"),("forfeit","判负"),("referee review","裁判介入")]:m=m.replace(a,b)
+            for a,b in [("Start: ","开赛时间："),("loss of one ban and one protect","各扣一次 Ban 和 Protect"),("loss of one protect","扣一次 Protect"),("loss of one ban","扣一次 Ban"),("warning","警告"),("mark absent","标注为缺席"),("forfeit","判负"),("referee review","裁判介入")]:m=m.replace(a,b)
     elif m.startswith(("Scheduled start reached.", "Timeouts do not", "Referee called.","Check beatmap,", "Disconnect recorded.","Time expired.")) or "minutes late. Please join" in m:
         m=translate(m,r)
     elif " · Pick · " in m:return ""
-    elif " | Ready up!" in m:m=m.rstrip("!")
+    elif m.endswith(" | Ready up!"):m=ready_text(m.split(" | ")[0],r)
     return "[AutoRef] "+m
 
-def order_prompt(name,action):
+def corrected_action(r,action,team,code):
+    skip="跳过" if r.c.get("lang")=="zh" else "Skip"
+    return f"{action.title()} | {r.label(team)}: {code or skip}"
+
+def corrected_winner(r,key,team):
+    winner=r.label(team)
+    result=f"本图 {winner} 获胜" if r.c.get("lang")=="zh" else f"Map Won by {winner}"
+    return f"{key} | {result}"
+
+def invalid_roll(name,lang):
+    return name+(" | 请输入 !roll 或 !roll 100" if lang=="zh" else " | Please use !roll or !roll 100.")
+
+_MOD_NAMES={
+    alias.lower():name
+    for name,aliases in (
+        ("Easy","EZ"),("Flashlight","FL"),("Relax","RX RL"),("Sudden Death","SD"),
+        ("Perfect","PF"),("Double Time","DT"),("Half Time","HT"),("Nightcore","NC"),
+        ("Autopilot","AP"),("Spun Out","SO"),("Auto","AT Autoplay"),("Cinema","CN CM"),
+        ("ScoreV2","V2 SV2"),("Touch Device","TD"),("Mirror","MR"),("Random","RD"),
+        ("Fade In","FI"),("Target Practice","TP"),("No Fail","NF"),("Hard Rock","HR"),
+        ("Hidden","HD")
+    )
+    for alias in [name.replace(" ",""),*aliases.split()]
+}
+
+def mod_warning(who,reason,lang):
+    names=[_MOD_NAMES.get(key,key.title()) for key in reason.lower().split("/")]
+    if lang=="zh":
+        return f"{who} | 不允许开启 {', '.join(names)}，请更换 Mod。"
+    mods=", ".join(names[:-1])+" and "+names[-1] if len(names)>1 else names[0]
+    verb="are" if len(names)>1 else "is"
+    return f"{who} | {mods} {verb} not allowed. Please change mods."
+
+def ready_text(key,r):
+    return key+(" | 请各位选手准备。" if r.c.get("lang")=="zh" else " | Ready up")
+
+def order_prompt(name,action,lang="en"):
     title=action.title()
-    return f"{name} | {title} order（{title} 顺序）: first / second"
+    instruction=f"请选择 {title} 顺序" if lang=="zh" else f"{title} order"
+    return f"{name} | {instruction} | first / second"
+
+def available_maps(r,options):
+    action=r.s["action"].title()
+    prefix=f"可 {action} 的图: " if r.c.get("lang")=="zh" else "Available maps: "
+    codes=[]
+    length=len(prefix.encode())
+    for code in options:
+        if codes and length+len(code)>315:
+            yield prefix+",".join(codes)
+            codes=[]
+            length=len(prefix.encode())
+        length+=len(code)+1
+        codes.append(code.lower())
+    if codes:yield prefix+",".join(codes)
 
 def bp_intro(r):
     """Describe the same action sequence and rights that the engine executes."""
@@ -132,7 +202,7 @@ def bp_intro(r):
             rule+=f"。Protect 由先 {src.title()} 的一方开始" if zh else f" | The team that {src}s first also protects first"
         else:
             rule+=f"。{r.label(src)} 先 Protect" if zh else f" | {r.label(src)} protects first"
-    yield "BP Rules | "+rule
+    yield ("BP 规则 | " if zh else "BP Rules | ")+rule
     sequences={}
     for token in draft:
         action=token[:-1]
@@ -157,16 +227,17 @@ def draft_rejection(r,code,options):
     action=r.s["action"]
     if r.c.get("lang")=="zh":
         text=f"当前无法 {action.title()} {code}。"
-        if options:text+=f"可以 {action.title()} 的谱面："+" ".join(options)
     else:
         text=f"You can't {action} {code} right now."
-        if options:text+=" Please choose from: "+" ".join(options)
-    return text
+    return text+" | "+next(available_maps(r,options)) if options else text
 
 def draft_transfer(r,previous):
     action=r.s["action"].title()
     before,after=r.label(previous),r.label(r.s["turn"])
-    return f"由于 {before} 超时，本次 {action} 改由 {after} 完成。"
+    if r.c.get("lang")=="zh":
+        return f"由于 {before} 超时，本次 {action} 改由 {after} 完成。"
+    return f"{before} ran out of time. It's now {after}'s turn to {action}."
+
 def fm_notice(r,key):
     if not key.startswith("FM"):return []
     c,o=r.c,r.opt
@@ -175,7 +246,7 @@ def fm_notice(r,key):
     ez=c.get("map_ez",{}).get(beat) or o.get("fm_ez") or c["ez"]
     hd=(c.get("map_ezhd",{}).get(beat) or c.get("ezhd")) if c.get("ezhd") else ez
     easy=o.get("allow_ez",True)
-    allowed=("允许的 Mod：HD、HR、HDHR" if zh else "Allowed: HD, HR, HDHR")
+    allowed=("允许的 Mod：HD, HR, HDHR" if zh else "Allowed: HD, HR, HDHR")
     if easy:allowed+=f", EZ ({ez}×), EZHD ({hd}×)"
     if r.q:rule="资格赛不限制队伍 Mod 位。" if zh else "No team mod quota in qualifiers."
     elif c["size"]==1:rule="至少选择一种允许的 Mod。" if zh else "Choose at least one allowed mod."
@@ -188,4 +259,4 @@ def fm_notice(r,key):
         if not o.get("combo_as_hr",True):rule+="HDHR 不计 HR。" if zh else " HDHR does not fill HR."
         if easy and o.get("ezhd_two"):rule+="EZHD 计两个 Mod，不计 HD。" if zh else " EZHD counts twice, not as HD."
     if easy and float(ez)==float(hd):rule+="EZ 与 EZHD 倍率相同。" if zh else " EZ and EZHD use the same multiplier."
-    return ["[AutoRef] "+m for m in ("FM Mod Rule:",allowed,rule)]
+    return ["[AutoRef] "+m for m in ("FM Mod 规则:" if zh else "FM Mod Rule:",allowed,rule)]

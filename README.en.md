@@ -1,4 +1,4 @@
-# AutoRef · beta v1.3.2
+# AutoRef · beta v1.3.3
 
 [中文](./README.md) | **English**
 
@@ -6,7 +6,7 @@
 
 AutoRef is a Windows app for refereeing osu! tournaments. You can run qualifiers and head-to-head or team matches using your own IRC account.
 
-[Download for Windows x64](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.2/AutoRef-Beta-v1.3.2.exe) · [Release notes](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.2) · [Kyomu's Desktop article](https://kyomu.me/articles/9/)
+[Download for Windows x64](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.3/AutoRef-Beta-v1.3.3.exe) · [Release notes](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.3) · [Kyomu's Desktop article](https://kyomu.me/articles/9/)
 
 AutoRef is still in beta, so please have a referee on hand during matches.
 
@@ -64,5 +64,5 @@ Windows x64 and Python 3.12. I recommend using a virtual environment.
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v1.3.2.exe --self-test
+.\dist\AutoRef-Beta-v1.3.3.exe --self-test
 ```

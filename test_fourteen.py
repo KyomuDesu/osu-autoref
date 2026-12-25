@@ -47,11 +47,15 @@ class Takeover(unittest.TestCase):
         self.assertEqual(self.s["step"],1)
         self.assertEqual(self.s["slots"][0]["name"],"KYOMU")
         self.assertTrue(self.s["manual"])
+        self.assertIn("R 的 Pick（NM2）",d.link.manual.get_nowait()[1])
+        self.assertIn("B 的 Ban（HD1）",d.link.manual.get_nowait()[1])
         self.quiet()
         with self.assertRaises(ValueError):d._do("undo",steps[1])
         d._do("undo",steps[2])
         self.assertEqual(self.s["protected"],[])
+        self.assertIn("R 的 Protect（NM1）",d.link.manual.get_nowait()[1])
         self.mode(False)
+        self.assertIn("等待 R 的 Protect",str(d.link.out.queue))
         self.assertEqual(self.s["action"],"protect")
         self.assertIn("NM1",self.r.legal())
     def test_freeze(self):
@@ -94,7 +98,35 @@ class Takeover(unittest.TestCase):
         self.d._do("undo",self.mode(True)["undo"][0])
         self.assertEqual(self.s["wins"]["red"],0)
         self.assertEqual(self.s["results"],[])
+        self.assertIn("撤销 NM1 的成绩",self.d.link.manual.get_nowait()[1])
+        self.assertIn("0 - 0",self.d.link.manual.get_nowait()[1])
         self.quiet()
+    def test_reinvite_filter(self):
+        d=self.d
+        self.mode(True)
+        self.mode(False)
+        self.s["slots"]=[dict(name="A",uid=101,ready=False,slot=1)]
+        d._do("reinvite",{})
+        self.assertNotIn("!mp invite #101",d.link.out.queue)
+        self.assertIn("!mp invite #201",d.link.out.queue)
+        self.bot("B joined in slot 2.")
+        self.assertFalse(d._valid("!mp invite #201"))
+        self.s["slots"]=[dict(name="KyOMu_X",uid=None),dict(name="970",uid=None)]
+        self.assertFalse(self.r.invite_missing("kyomu x"))
+        self.assertFalse(self.r.invite_missing("970"))
+    def test_publish_turn_once(self):
+        import reconcile
+        self.mode(True)
+        d=self.d
+        rows=[("NM1","","red"),("","","blue"),("","","red"),("","","blue"),("","","red")]
+        for _ in range(2):
+            d._do("review_apply",dict(revision=reconcile.revision(self.r),rows=rows,publish=True))
+            posts=[]
+            while not d.link.manual.empty():posts.append(d.link.manual.get_nowait()[1])
+            self.assertEqual(sum("等待 B 的 Ban" in m for m in posts),1)
+            self.assertTrue(any("可 Ban 的图" in m for m in posts))
+        self.mode(False)
+        self.assertNotIn("等待 B 的 Ban",str(d.link.out.queue))
     def test_messages(self):
         self.assertEqual(translate("Paused by referee.",self.r),"裁判已暂停比赛。")
         self.assertEqual(translate("HD3 | Ready up!",self.r),"HD3｜请各位选手准备。")
