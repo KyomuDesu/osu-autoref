@@ -12,7 +12,7 @@ from engine import Engine,DEFAULT
 from simulation import Simulation
 import vault,osu_api
 from chat import Badges,http_url
-from room_state import room_title,observe,CLOSED
+from room_state import room_title,observe,CLOSED,RoomQuery,START_INVALIDATED
 from messages import translate
 from rollback import checkpoints,choices,undo
 
@@ -192,6 +192,11 @@ class Desk(QualDesk,Simulation):
     def _send(self,m):
         r=self.ref
         if r.s.get("manual"): return
+        if m==getattr(r,"paused_ready_text",None) and self.session!="demo":
+            token=breaks.player_timer(r)
+            self.link.chat.put(Notice(None,"[AutoRef] "+m,lambda: self.ref is r and
+                r.pause_ready_valid and r.stop_requested is None and breaks.auto_timer_valid(r,token)))
+            return
         if not m.startswith("!mp "):
             from messages import public_text
             m=public_text(m,r)
@@ -209,6 +214,18 @@ class Desk(QualDesk,Simulation):
             return
         if m.startswith("!mp timer "):
             self.timer=(m,r.s["phase"],r.s["step"],r.s.get("attempt"))
+        if m=="!mp aborttimer" and r.stop_requested is not None:
+            link=self.link
+            token=breaks.player_timer(r)
+            requested=r.stop_requested
+            def valid_stop():
+                if self.ref is not r or self.link is not link or r.stop_requested!=requested:return False
+                if breaks.auto_timer_valid(r,token):return True
+                # The command never left the queue. Do not wait for an abort receipt.
+                r.stop_requested=None
+                return False
+            link.manual.put(Notice(None,m,valid_stop))
+            return
         if m in ("!mp aborttimer","!mp abort") or (r.s["phase"]=="paused" and m.startswith("!mp timer ")):
             self.link.urgent.put(m)
         elif r.s.get("call") or r.s.get("manual"):
@@ -230,7 +247,8 @@ class Desk(QualDesk,Simulation):
         if m=="!mp aborttimer": return True
         if m=="!mp abort": return s["phase"]=="aborting"
         if s.get("call") or s.get("manual"): return False
-        if m=="!mp start 5": return s["phase"]=="starting"
+        if m=="!mp start 5": return (s["phase"]=="starting" and not s.get("start_sent")
+            and s.get("room_view",{}).get("status") not in ("starting","playing"))
         if m.startswith("!mp timer "): return self.timer==(m,s["phase"],s["step"],s.get("attempt")) and bool(s.get("deadline"))
         return True
 
@@ -257,6 +275,7 @@ class Desk(QualDesk,Simulation):
             self.note("•",m)
             return
         if n=="@refs":
+            self.note("BanchoBot",m)
             if hasattr(self,"badges"):self.badges.signal("BanchoBot",m)
             return
         if s.get("manual") and (n=="@manual" or getattr(self,"badges",None) and self.badges.is_referee(n)):
@@ -281,7 +300,7 @@ class Desk(QualDesk,Simulation):
             self.online=True
             s.pop("error",None)
             s["channel"]=m
-            if self.restore or (r.q and getattr(self,"attach",False)):
+            if self.restore or getattr(self,"attach",False):
                 if s["phase"] in ("starting","playing","aborting"): s.update(phase="review",reason="请核对断线期间的比赛进度 / Check progress after reconnect",deadline=0)
                 s["manual"]=False
                 r.manual(True)
@@ -317,15 +336,34 @@ class Desk(QualDesk,Simulation):
                 if s.get("close_at"):s["close_at"]=s["deadline"]
                 if s["phase"]=="paused": s["timer_sent"]=True
             if m.strip().lower()=="!mp close": s["closing"]=r.clock()+12
-            if m.strip().lower()=="!mp settings" and not r.snapshot:
+            if m=="!mp settings" and getattr(r,"desk_query_pending",False):
+                r.desk_query_pending=False
+                r.desk_query=RoomQuery(r)
+            elif m.strip().lower()=="!mp settings" and not r.snapshot:
                 r.snapshot=dict(purpose="observe",rows={},mods=set())
         elif n=="BanchoBot":
+            query=getattr(r,"desk_query",None)
+            if query:
+                consumed=query.receive(r,m)
+                if r.clock()>=query.until or (not consumed and m.startswith("Room name:")):
+                    r.desk_query=None
+                if consumed:return
             if m.rstrip("!.") in ("The match has started","Aborted the match start timer","Aborted the match","The match has finished"):
                 s.pop("start_sent",None)
                 if self.link:
                     self.link.start_sent=False
                     self.link.abort_sent=False
                 if m.rstrip("!.")=="The match has started": self.history=[]
+            if (self.link and s["phase"]=="starting" and not s.get("manual")
+                    and not s.get("start_sent") and s.get("room_view",{}).get("status")!="starting"
+                    and START_INVALIDATED.search(m)):
+                # Serialize with the IRC writer. Only withdraw an unsent automatic start.
+                with self.link.gate:
+                    if not self.link.start_sent:
+                        s.update(phase="ready",forced=False,ready_check=False)
+                        r.arm(0)
+                        r.last_check=None
+                        r.poll_at=r.clock()+1
             observed=observe(r,m)
             if m=="Aborted the match" and s.get("manual") and s.get("pending_review_change") and s["phase"]=="paused" and not s.get("scores"):
                 s.pop("pending_review_change",None)
@@ -503,7 +541,9 @@ class Desk(QualDesk,Simulation):
         roster=r.roster_view()
         names={v["uid"]:v["name"] for v in roster}
         from reconcile import revision
-        return dict(protectForm=r.protect_form(),finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
+        token=r.manual_timer if s.get("manual") and hasattr(r,"manual_timer") else breaks.player_timer(r)
+        can_stop=breaks.manual_timer_valid(r,token) if s.get("manual") else breaks.auto_timer_valid(r,token)
+        return dict(teamTimeout=r.team_timeout_options(),canUnpause=can_stop and r.stop_requested is None,protectForm=r.protect_form(),finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
                     left=round(r.remaining()),legal=r.legal() if s["phase"]=="draft" or (s.get("manual") and s["phase"]=="paused" and s.get("before")=="draft") else [],q=r.q,bo=r.c["bo"],key=self.key)
 
     def detach_finished(self):
@@ -726,6 +766,16 @@ class Desk(QualDesk,Simulation):
         s=r.s
         check(self.online and not s.get("closed"),"Offline")
         check(not s.get("closing"),"等待关房确认 / Waiting for close confirmation")
+        if op=="team_timeout":
+            options=r.team_timeout_options()
+            check(options and d.get("options")==options and d.get("room")==self.key and bool(s.get("manual"))==d.get("manual"),
+                  "比赛状态已变化，请重新选择 / Match state changed. Select again.")
+            def send_timer(msg):
+                if self.link:self.link.manual.put((None,msg,"manual"))
+                else:self.note("↗",msg)
+            r.team_timeout(d.get("team"),"ref",send_timer if s.get("manual") else None)
+            self._save()
+            return self._state()
         if op=="break_resolve":
             check(not r.q and s.get("break_issue") and d["decision"] in ("served","retry"),"No pending timeout issue")
             active=s.pop("extra_active",None)
@@ -766,6 +816,27 @@ class Desk(QualDesk,Simulation):
             m=d["m"].strip()
             check(not s.get("readonly") and m and len(d["m"].encode())<=380 and not re.search(r"[\x00-\x1f\x7f]",d["m"]),
                   "消息无效或过长 / Invalid or oversized message")
+            query=" ".join(m.lower().split())
+            if not s.get("manual") and query in ("!mp settings","!mp listrefs"):
+                now=r.clock()
+                cooldown=getattr(r,"desk_queries",{})
+                if now<cooldown.get(query,0):return self._state()
+                if query=="!mp settings" and (r.snapshot or getattr(getattr(r,"desk_query",None),"until",0)>now):
+                    return self._state()
+                cooldown[query]=now+3
+                r.desk_queries=cooldown
+                link=self.link
+                if link:
+                    def valid():
+                        if self.ref is not r or self.link is not link or not self.online:return False
+                        if any(s.get(k) for k in ("manual","closed","closing","readonly")):return False
+                        if query=="!mp settings":
+                            if r.snapshot or getattr(getattr(r,"desk_query",None),"until",0)>r.clock():return False
+                            r.desk_query_pending=True
+                        return True
+                    link.chat.put(Notice(None,query,valid))
+                else:self.note("↗",query)
+                return self._state()
             if m.lower()=="!unpause":
                 if s.get("manual"):
                     token=r.manual_timer
@@ -779,7 +850,8 @@ class Desk(QualDesk,Simulation):
                         else:
                             self.note("↗","!mp aborttimer")
                             breaks.finish_stop(r)
-                else:r.unpause(self.badges.nick)
+                else:
+                    check(r.unpause(self.badges.nick),"当前没有可提前结束的选手暂停，或正在等待计时确认。 / No active player timeout or waiting for timer confirmation.")
                 self._save()
                 return self._state()
             if not m.startswith(("!","/")):
@@ -1027,7 +1099,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.3.3",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.3.4",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

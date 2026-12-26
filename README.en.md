@@ -1,4 +1,4 @@
-# AutoRef · beta v1.3.3
+# AutoRef · beta v1.3.4
 
 [中文](./README.md) | **English**
 
@@ -6,7 +6,7 @@
 
 AutoRef is a Windows app for refereeing osu! tournaments. You can run qualifiers and head-to-head or team matches using your own IRC account.
 
-[Download for Windows x64](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.3/AutoRef-Beta-v1.3.3.exe) · [Release notes](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.3) · [Kyomu's Desktop article](https://kyomu.me/articles/9/)
+[Download for Windows x64](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.4/AutoRef-Beta-v1.3.4.exe) · [Release notes](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.4) · [Kyomu's Desktop article](https://kyomu.me/articles/9/)
 
 AutoRef is still in beta, so please have a referee on hand during matches.
 
@@ -28,6 +28,8 @@ osu! limits how many lobbies a non-bot account can create, so once you have four
 **What if someone doesn’t show up for qualifiers?** If players are still missing when the ready timer runs out, AutoRef waits for your call. Click **Start short-handed** to let a late player sit out a few maps or stop waiting for someone who won’t be playing at all.
 
 **How do we ban or pick a map?** When it’s your team’s turn, type `ban HD1` or `pick NM2` in the lobby chat. You can also just type `HD1` or `NM2`. AutoRef knows whether it’s a ban or a pick from the current turn.
+
+**What if only one team is ready when time runs out?** Under **Timers → Ready timeout**, select **Use team timeout**. AutoRef checks players against the roster, so a blue player standing on red uses a blue timeout. If neither side is ready or the roster is unclear, the referee can click **Team timeout** in the prompt to check how many timeouts each team has left and choose a side.
 
 **When should I take over?** Click **Take over** if you need to change the map, start a game manually or settle a dispute. AutoRef pauses its own actions but keeps track of what happens in the lobby. Once the desk matches the actual state of play, click **Resume auto-ref**. If a point went to the wrong team, open **Review progress** first and correct the winner of that map. The score will update automatically.
 
@@ -64,5 +66,5 @@ Windows x64 and Python 3.12. I recommend using a virtual environment.
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v1.3.3.exe --self-test
+.\dist\AutoRef-Beta-v1.3.4.exe --self-test
 ```

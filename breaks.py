@@ -2,9 +2,9 @@
 import re
 from room_state import duration
 
-def due(r):
+def due(r,manual_send=None):
     s=r.s
-    if r.q or s.get("manual") or s.get("call") or s["phase"] not in ("ready","draft"):return False
+    if r.q or s.get("call") or (manual_send is None and (s.get("manual") or s["phase"] not in ("ready","draft"))):return False
     if s.get("break_issue") or s.get("break_pending"):return True
     if not s.get("extra_time"):return False
     s.pop("break_finished",None)
@@ -18,13 +18,20 @@ def due(r):
         s["break_owner"]=entry[2] if len(entry)>2 else None
         s["extra_time"].pop(0)
     r.arm(sec)
-    r.send(f"!mp timer {sec}")
+    (manual_send or r.send)(f"!mp timer {sec}")
     if not getattr(r,"live",False):announce(r,team,sec)
     return True
 
 def announce(r,team,secs):
+    r.pause_notified=r.pause_ready_pending=False
+    if r.s["phase"]=="ready" or r.s.get("manual") and r.s.get("before")=="ready":
+        r.s["timeout_attempt"]=r.s.get("attempt",0)
+    if r.s.get("manual") and r.s.get("break_owner")=="referee":
+        r.manual_timer=("referee",r.s.get("break_end",r.s.get("deadline")))
     if r.s.get("manual") or r.s.get("call"):return
-    r.send("暂停已生效。" if r.c.get("lang")=="zh" else f"{r.label(team)} | Timeout started · {secs}s")
+    if r.s.get("break_owner")=="referee":
+        r.send(f"{r.label(team)} | 已使用一次暂停 · {secs} 秒" if r.c.get("lang")=="zh" else f"{r.label(team)} | Timeout used · {secs}s")
+    else:r.send("暂停已生效。" if r.c.get("lang")=="zh" else f"{r.label(team)} | Timeout started · {secs}s")
 
 def fail(r):
     s=r.s
@@ -44,6 +51,17 @@ def player_timer(r):
     elif not s.get("extra_active") or s["phase"] not in ("ready","draft"):return
     end=s.get("break_end") or s.get("deadline",0)
     if end>r.clock():return (owner,end)
+
+def auto_timer_valid(r,token):
+    if not token or r.s.get("manual") or r.s.get("closing"):return False
+    current=player_timer(r)
+    if not current or current[0]!=token[0] or abs(current[1]-token[1])>2:return False
+    if min(current[1],token[1])<=r.clock()+0.5:return False
+    view=r.s.get("room_view",{})
+    if view.get("status") in ("starting","playing","closed"):return False
+    if getattr(r,"live",False) and view.get("clock"):
+        return view["clock"]=="timer" and abs(view.get("until",0)-current[1])<=2
+    return True
 
 def manual_timer_valid(r,token):
     s=r.s

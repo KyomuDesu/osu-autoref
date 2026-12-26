@@ -85,7 +85,12 @@ function timePage(){
  let draft='<div class="time-line labels"><span></span><span>'+t('时限（秒）','Limit (s)')+'</span><span>'+t('超时后','On expiry')+'</span></div>'
  for(let k of ['ban','pick','protect'])draft+='<div class="time-line"><strong>'+k[0].toUpperCase()+k.slice(1)+'</strong>'+(k=='pick'?slim(c,'draft'):slim(o,k+'_seconds'))+field(o,k+'_expire','',k=='pick'?exp:{skip:t('放弃本次机会','Skip this turn'),...exp})+'</div>'
  let ready=line(t('准备时间（秒）','Ready time (s)'),row(slim(c,'ready',t('普通图','Regular'))+slim(o,'tb_seconds','TB')))
- ready+=line(t('准备超时','Ready timeout'),choice(o,'force',{false:t('呼叫裁判','Call referee'),true:p.size===1?t('双方到场后强开','Start if both players are present'):t('阵容齐全时强开','Start with a full lineup')}))
+ const expiry={mode:o.force?'force':o.auto_team_timeout?'timeout':'ref'}
+ ready+=line(t('准备超时','Ready timeout'),choice(expiry,'mode',{ref:t('呼叫裁判','Call referee'),timeout:t('使用未准备方的暂停','Use team timeout'),force:t('阵容齐全时强开','Start with full lineup')},()=>{
+  o.force=expiry.mode==='force'
+  o.auto_team_timeout=expiry.mode==='timeout'
+  refresh()
+ }),expiry.mode==='timeout'?t('按报名名单判断人数、队色和站位。仅一方未准备时扣一次，双方有误或无法判定时呼叫裁判。','Use one timeout if only one side is unready. Otherwise, call a referee.'):'' )
  const count=t('每场次数','Per match'),perMap=t('每图次数','Per map'),length=t('时长（秒）','Duration (s)')
  const number=(key,label)=>slim(o,key).replace('<input ','<input aria-label="'+E(label)+'" ')
  const qual=t('资格赛 · 每人','Qualifiers · Player'),match=p.size===1?t('正赛 · 每人','Match · Player'):t('正赛 · 每队','Match · Team')

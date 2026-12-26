@@ -257,7 +257,7 @@ function manualTools(){
  const maps=['starting','playing','aborting'].includes(state.s.phase)||['playing','starting'].includes(state.s.room_view?.status)?'':B(t('切图','Set map'),manualMap,'small')
  return group(t('比赛','Match'),maps+send('start 5')+send('abort'))+
  group(t('计时','Timer'),send('timer 120')+send('timer 90'))+
- group(t('房间','Room'),send('settings')+send('close',true))
+ group(t('房间','Room'),send('close',true))
 }
 async function leaveDesk(){
  await api('disconnect')
@@ -266,8 +266,12 @@ async function leaveDesk(){
 async function sendRoomText(){
  const input=$('#command'),m=input.value
  if(!m.trim())return
- if(!state.s.manual&&m.trim().toLowerCase()!=='!unpause'&&/^[!/]/.test(m.trim())){
+ if(!state.s.manual&&!/^!(?:unpause|mp +(?:settings|listrefs))$/i.test(m.trim())&&/^[!/]/.test(m.trim())){
   toast(t('控房指令请先人工接管','Take over before sending commands'))
+  return
+ }
+ if(m.trim().toLowerCase()==='!unpause'&&!state.canUnpause){
+  toast(t('当前没有可提前结束的选手暂停，或正在等待计时确认。','No active player timeout or waiting for timer confirmation.'))
   return
  }
  await act('send',{m})
@@ -278,7 +282,12 @@ function chatKey(e){
  e.preventDefault()
  run(sendRoomText)
 }
-function live(){return '<div class="between">'+row(badge(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'<b id="roomname">'+E(state.room.slice(9))+'</b>')+'<div class="chatbar">'+B('!mp close',()=>modal(t('关闭房间？','Close room?'),state.s.channel,()=>act('close')),'small danger closeMatch')+'<button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button></div>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div><button id="rejoin" hidden class="primary" onclick="run(()=>act(\'rejoin\'))">'+t('重试原房','Rejoin room')+'</button><div id="timeoutQueue" hidden></div><div id="checkIssue" role="alert" hidden></div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+' </div><div id="amend"></div><div class="logs" role="log" aria-live="off"></div>'}
+function roomQueries(){
+ return '<div id="roomQueries" hidden>'+
+  B('!mp settings',()=>act('send',{m:'!mp settings'}),'small')+
+  B('!unpause',()=>act('send',{m:'!unpause'}),'small primary endTimeout')+'</div>'
+}
+function live(){return '<div class="between">'+row(badge(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'<b id="roomname">'+E(state.room.slice(9))+'</b>')+'<div class="chatbar">'+roomQueries()+B('!mp close',()=>modal(t('关闭房间？','Close room?'),state.s.channel,()=>act('close')),'small danger closeMatch')+'<button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button></div>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div><button id="rejoin" hidden class="primary" onclick="run(()=>act(\'rejoin\'))">'+t('重试原房','Rejoin room')+'</button><div id="timeoutQueue" hidden></div><div id="checkIssue" role="alert" hidden></div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+' </div><div id="amend"></div><div class="logs" role="log" aria-live="off"></div>'}
 const readAborts=new Set()
 let alerted='',lastLog='',lastControl=''
 function showRoster(){
@@ -331,6 +340,28 @@ function alignDialog(){
  }
  sel.onchange()
  d.showModal()
+}
+function teamTimeoutDialog(){
+ const d=$('dialog'), options=state.teamTimeout, room=state.key, manual=!!state.s.manual
+ if(!options)return
+ const choose=team=>{
+  const name=state.labels[team], seconds=options.seconds
+  d.close()
+  modal(t('确认使用暂停？','Use team timeout?'),name+' · '+seconds+t(' 秒','s')+'\n'+
+   t('本场剩余次数','Timeouts left')+'  '+options[team].remaining+' → '+(options[team].remaining-1)+
+   (manual?t('。继续人工接管。','. Manual control stays on.'):t('。计时结束后重新核对开赛条件。','. The lineup will be checked again when the timer ends.')),
+   ()=>act('team_timeout',{team,options,room,manual}))
+ }
+ d.innerHTML='<h2>'+t('代队伍申请暂停','Use team timeout')+'</h2><div class="teamTimeoutList">'+['red','blue'].map(team=>{
+  const info=options[team]
+  const reason=!info.remaining?t('次数用尽','None left'):t('本图已达上限','Map limit reached')
+  return '<div><strong class="'+team+'">'+E(state.labels[team])+'</strong><span>'+t('剩余 ','Left ')+info.remaining+'</span>'+
+   (info.allowed?B(options.seconds+t(' 秒','s'),()=>choose(team),'small'):'<small>'+reason+'</small>')+'</div>'
+ }).join('')+'</div><footer>'+B(t('取消','Cancel'),()=>d.close())+'</footer>'
+ d.showModal()
+}
+function teamTimeoutButton(){
+ return B(t('代队伍暂停','Team timeout'),teamTimeoutDialog,'small')
 }
 function qualControls(){
  const s=state.s
@@ -433,13 +464,14 @@ function update(){
   str=qualifierBoard(phase,left,slots)
   if($('#stats').dataset.qview!==str){$('#stats').innerHTML=str;$('#stats').dataset.qview=str}
  }
- let k=JSON.stringify([state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
+ let k=JSON.stringify([state.teamTimeout,state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
  if(k!=lastControl||!$('#actions').innerHTML){
  lastControl=k
  let cmd=(a,b,x,c='small')=>B(t(a,b),()=>act(x),c)
  const latest=state.undo?.[0]
  const undoButton=latest?B('↶ '+t('撤销 ','Undo ')+decisionLabel(latest),requestUndo,'small undo-action'):''
  $('#actions').innerHTML=s.phase==='done'&&!s.manual?'':state.q?row(qualifierActions(available,undoButton),'gap'):available?row(qualControls()+undoButton+(demo&&!s.manual&&!s.call&&s.phase!='done'?cmd('下一步 →','Step →','step','primary')+(s.phase=='starting'?cmd('模拟掉线','Simulate DC','dc'):''):'')+(!s.manual?(s.call?cmd('处理完成，继续比赛','Resolved · Continue','release','primary small'):s.phase=='paused'?(s.paused_by=='tech'?cmd('结束技术暂停','End technical pause','tech','primary'):cmd('裁判恢复','Continue','release')):['lobby','draft','choice','roll','ready','settle'].includes(s.phase)?cmd('技术暂停','Technical pause','tech'):'')+cmd('补邀缺席选手','Invite absent players','reinvite')+(s.phase=='lobby'?cmd('核对开赛','Begin','begin'):'')+(s.phase=='review'?cmd('重打','Replay','replay')+(state.q?cmd('批准补图','Make-up','makeup'):''):''):''),'gap'):''
+ if(available&&state.teamTimeout)$('#actions').insertAdjacentHTML('beforeend',teamTimeoutButton())
  if(available&&s.ref_order&&s.phase==='choice'&&!s.manual){
  const v={pick:'red',ban:'blue'}
  $('#actions').innerHTML=row(field(v,'pick','First Pick',labels)+field(v,'ban','First Ban',labels)+B(t('确认先手','Confirm order'),()=>act('order_entry',v),'primary'),'refOrder')
@@ -460,6 +492,8 @@ function update(){
  }
  if($('dialog').open&&$('dialog').classList.contains('protectWindow'))refreshProtect?.()
  $('#amend').innerHTML=s.manual&&!state.q&&s.first?.pick&&s.first?.ban&&!['starting','playing','aborting'].includes(s.phase)&&!['starting','playing'].includes(room.status)?B(t('校对进度','Review progress'),reviewMatch,'primary small'):''
+ $('#roomQueries').hidden=!available||!!s.readonly
+ $('#roomQueries .endTimeout').hidden=!state.canUnpause
  $('#tools').innerHTML=available&&s.manual&&!s.readonly?manualTools():''
  $('#manual').style.display=available&&!s.readonly?'flex':'none'
  $('#command').placeholder=s.manual?t('发送聊天或 !mp 指令','Chat or !mp command'):t('以裁判身份发送聊天消息','Chat as referee')
@@ -524,6 +558,11 @@ function update(){
    ring()
    const dc=s.dc_detail===s.call
    modal(dc?t('玩家掉线','Player Disconnected'):t('需要裁判','Referee requested'),dc?disconnectMessage(deskText(s.call)):deskText(s.call))
+   if(available&&state.teamTimeout&&!dc){
+    const footer=$('dialog footer')
+    footer.classList.add('teamTimeoutActions')
+    footer.insertAdjacentHTML('beforeend',B(t('代队伍暂停','Team timeout'),teamTimeoutDialog,'primary'))
+   }
   }
  }
 }

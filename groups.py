@@ -105,7 +105,7 @@ class Groups:
             if overdue:
                 self.call_ref("有补图选手尚未准备 / Player not ready")
                 for n,v in rows.items():
-                    if not v["ready"]:self.whisper(n,"如暂时无法准备，请先退出房间。如需协助请输入 !ref。","If you need more time, please leave the lobby for now. Type !ref for help.","wait")
+                    if not v["ready"]:self.whisper(n,"已通知裁判。如暂时无法准备，请先退出房间。","The referee has been notified. If you need more time, please leave the lobby for now.","wait")
             return False
         if ids!=required:
             if not overdue:return False

@@ -2,6 +2,11 @@
 import re
 from players import norm
 
+START_INVALIDATED=re.compile(
+    r" joined in slot \d+| left the game[.!]?$| is not ready[.!]?$| changed to (?:team )?(?:red|blue)[.!]?$"
+    r"| moved to slot \d+|^(?:Changed|Moved) .+? (?:to|into) (?:slot \d+|(?:team )?(?:red|blue))[.!]?$"
+    r"|^(?:Changed (?:match )?(?:mods|settings|size)|Changed beatmap|Beatmap changed)\b",re.I)
+
 CLOSED=re.compile(r"(?:(?:Successfully )?closed (?:the )?(?:tournament )?(?:match|room|lobby)|(?:the )?(?:tournament )?(?:match|room|lobby|channel)(?: has been| was| is(?: now)?)?(?: successfully)? closed)(?: by .+)?[.!]?",re.I)
 def room_title(ab,red,blue):
     return f"!mp make {ab}: ({red}) vs ({blue})"
@@ -123,3 +128,38 @@ def observe(r,msg):
         s.pop("closing",None)
     return None
 
+
+class RoomQuery:
+    """Keep a referee's settings reply separate from start/finish snapshots."""
+    def __init__(self,r):
+        self.clock=r.clock
+        self.until=r.clock()+8
+        self.pool=r.pool
+        self.s={}
+        self.snapshot=None
+        self.stale=False
+
+    def receive(self,r,msg):
+        from referee import Ref
+        if self.clock()>=self.until:return False
+        if msg.startswith("Room name:"):
+            if self.snapshot:return False
+            observe(self,msg)
+        elif not self.snapshot or not msg.startswith(("Beatmap:","Team mode:","Active mods:","Players:","Slot ")):
+            if START_INVALIDATED.search(msg) or re.search(r"is ready|All players are ready|match has (?:started|finished)|finished playing",msg,re.I):
+                self.stale=True
+            return False
+        else:
+            observe(self,msg)
+        Ref.settings(self,msg)
+        if self.snapshot is None:
+            self.until=0
+            if not self.stale and not r.s.get("closed"):
+                r.s.setdefault("room_view",{}).update(self.s["room_view"])
+                if r.s["phase"] not in ("starting","playing","settle","aborting"):
+                    r.s["slots"]=self.s["slots"]
+        return True
+
+    def verify(self,a):
+        self.s["slots"]=[dict(uid=v["uid"],name=v["display"],slot=v["slot"],team=v["team"],
+                              ready=v["ready"],missing=v["missing"]) for v in a["rows"].values()]

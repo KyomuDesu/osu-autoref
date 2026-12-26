@@ -46,6 +46,10 @@ window.setupViews=mode=>{
   cases=modalPages.map(i=>cases[i-1])
   cases.push(Object.assign(['资格赛 · 勾选补图','ready','missed'],{en:'Qualifiers · Select make-ups'}))
  }
+ if(['all','dialogs','audit'].includes(mode)){
+  for(const [extra,title,en] of [['teamAlert','准备超时','Ready time expired'],['teamOptions','代队伍暂停','Team timeout'],['teamConfirm','确认使用暂停','Confirm timeout']])
+   cases.push(Object.assign(['正赛 · '+title,'paused',extra],{en:'Match · '+en}))
+ }
  // Keep the preview toolbar clickable above the simulated modal layer.
  const style=document.createElement('style')
  style.textContent='#fixtureNav{position:relative;z-index:10002}body:has(dialog[open])::before{content:"";position:fixed;inset:42px 0 0;background:#10282e59;backdrop-filter:blur(3px);z-index:10000}dialog[open]{position:fixed;inset:42px 0 0;margin:auto;max-height:calc(100vh - 58px);overflow:auto;z-index:10001}'
@@ -140,6 +144,11 @@ window.displayView=i=>{
  if(extra==='timeout'||extra==='issue'){s.extra_active='red';s.extra_time=[['blue',120]];if(extra==='issue')s.break_issue='暂停计时未确认，请核对房间 / Timeout timer unconfirmed'}
  if(extra==='undo')state.undo=[{id:1,kind:'ban',detail:'Northern Lights · Ban · NM4'}]
  if(extra==='check')s.check_error='Harunari | Please enable NF.'
+ if(extra?.startsWith('team')){
+  state.teamTimeout={key,seconds:120,attempt:1,red:{remaining:1,allowed:true},blue:{remaining:0,allowed:false}}
+  s.call=t('双方均未准备，请裁判处理。','Neither team is ready.')
+  s.paused_by='ref'
+ }
  if(extra==='ref')s.call='Harunari · !ref'
  if(extra==='dc')s.dc_detail=s.call='Northern Lights · murorachi · HD1 · 35s · 已超过前 30 秒，未自动 abort，请裁判决定是否中止本局。'
  if(extra==='finish')state.finishAlert=[100,'HD1','未收到完整房间信息，请检查 IRC 连接和 MP 记录。']
@@ -162,6 +171,8 @@ window.displayView=i=>{
  if(extra==='close')Array.from(document.querySelectorAll('#tools button')).find(b=>b.textContent==='!mp close')?.click()
  const open={roster:showRoster,absent:absenceDialog,force:()=>{absenceDialog();$('dialog .danger').click()},time:changeTime,map:manualMap,align:alignDialog,review:reviewMatch,entry:chooseProtect,undo:requestUndo}
  if(open[extra])open[extra]()
+ if(extra==='teamOptions'||extra==='teamConfirm')teamTimeoutDialog()
+ if(extra==='teamConfirm')$('dialog .teamTimeoutList button').click()
  if(extra==='missed'){
   state.s.manual=true
   alignDialog()
@@ -180,6 +191,10 @@ window.measureDesk=()=>{
  for(const el of document.querySelectorAll('.qhead .badge'))if(el.offsetHeight>34)bad.push('badge')
  const order=[...document.querySelectorAll('.refOrder select,.refOrder button')].map(el=>el.getBoundingClientRect().bottom)
  if(order.length&&Math.max(...order)-Math.min(...order)>1)bad.push(order)
+ if($('dialog[open] .teamTimeoutActions')){
+  const [close,charge]=$('dialog .teamTimeoutActions').children
+  if(close.offsetWidth!==charge.offsetWidth||close.offsetHeight!==charge.offsetHeight)bad.push('timeout-button-size')
+ }
  if($('.roster-box')&&Math.abs($('.roster-box').offsetWidth-$('dialog').clientWidth+60)>2)bad.push('roster')
  if($('#align-count')?.offsetWidth>170)bad.push('align')
  for(const el of document.querySelectorAll('main,article,header,button,.setting,.commandGroup,.time-line,.row,.score,.reviewRow,dialog,.segments,#tools,#manual,#stats,.logs,.qhead,.qline')){

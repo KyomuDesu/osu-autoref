@@ -1,4 +1,7 @@
-- The lobby now sees which actions the referee undid. When automation resumes, players see whose turn it is and which maps are available.
-- Publishing a correction repeats the current turn even when the score stays the same.
-- Re-invites go only to players who are still missing.
-- Updated English and Chinese announcements. Scores, available maps and the next turn appear on separate lines.
+- Fixed early lineup warnings during the ready timer. A valid lineup can still start as soon as everyone is ready.
+- Referees can use a team's timeout from the ready timeout prompt. The optional automatic rule checks the roster so a player on the wrong colour costs their own team a timeout.
+- The lobby now explains who can type !unpause when everyone is ready. Ending a timeout at the last second no longer blocks the next one.
+- Referees can use !mp settings, !mp listrefs and !unpause without taking over.
+- Joining an existing match starts in manual control and leaves room settings and invitations alone.
+- AutoRef rechecks lineup changes before sending the start command and flags unexpected players' scores during settlement.
+- Qualifier messages now direct players to type !ref in the lobby chat.

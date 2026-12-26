@@ -43,6 +43,7 @@ function setupProfile(){
   }
  }
 
+ p.common.opt.auto_team_timeout??=false
  p.common.opt.qual_pause_count??=p.common.opt.pause_count??1
  p.common.opt.qual_pause_seconds??=p.common.opt.pause_seconds??120
  Object.assign(p.common.opt,{allow_skip:false,global_pick:false,grace:0,personal:false,tb_pause:false,makeups:true})
@@ -370,7 +371,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='1.3.3'
+const appVersion='1.3.4'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{

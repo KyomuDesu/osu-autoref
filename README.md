@@ -1,4 +1,4 @@
-# AutoRef · beta v1.3.3
+# AutoRef · beta v1.3.4
 
 **中文** | [English](./README.en.md)
 
@@ -6,7 +6,7 @@
 
 AutoRef 是一款运行在 Windows 上的 osu! 自动裁判工具。你可以用自己的 IRC 账号执裁资格赛和正赛。
 
-[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.3/AutoRef-Beta-v1.3.3.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.3) · [Kyomu's Desktop 文章](https://kyomu.me/articles/9/)
+[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v1.3.4/AutoRef-Beta-v1.3.4.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v1.3.4) · [Kyomu's Desktop 文章](https://kyomu.me/articles/9/)
 
 目前仍是 beta 阶段，比赛期间请安排裁判值守。
 
@@ -28,6 +28,8 @@ AutoRef 是一款运行在 Windows 上的 osu! 自动裁判工具。你可以用
 **资格赛有人没来怎么办？** 准备时间到了仍然缺人，AutoRef 会等裁判决定。点「缺员开赛」后，可以让迟到的选手先跳过几张图，也可以把确定不来的选手标为本场不再等待。
 
 **正赛怎么报图？** 轮到本队时，在房间里发 `ban HD1` 或 `pick NM2`。也可以直接发 `HD1` 或 `NM2`，AutoRef 会根据当前轮到的操作识别图号。
+
+**准备时间到了，只有一队没准备好怎么办？** 在「计时与暂停」里把「准备超时」设为「使用未准备方的暂停」，AutoRef 会按报名名单判断该扣哪一队的次数。比如蓝队选手站在红队，扣的是蓝队的暂停。如果两队都没准备好，或者没法确定该扣哪队，裁判可以在弹窗里点「代队伍暂停」，查看剩余次数后再决定。
 
 **什么时候需要人工接管？** 如果需要手动切图、开赛或处理争议，点「人工接管」就能暂停自动操作。AutoRef 会继续记录房间里的变化。处理完后，如果面板上的进度和实际比赛一致，直接点「恢复自动」即可。正赛里如果有一张图判错了，可以先到「校对进度」改正那一局的胜方，比分会随之更新。
 
@@ -64,5 +66,5 @@ Windows x64 · Python 3.12，推荐使用独立虚拟环境。
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v1.3.3.exe --self-test
+.\dist\AutoRef-Beta-v1.3.4.exe --self-test
 ```

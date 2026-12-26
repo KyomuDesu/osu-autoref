@@ -56,6 +56,9 @@ class Qualifiers(Groups,Engine):
     def notice_valid(self,target,kind,revision):
         s=self.s
         if revision!=s["revision"] or any(s.get(k) for k in ("closed","closing","manual","readonly")):return False
+        if kind=="paused_ready":
+            import breaks
+            return self.pause_ready_valid and self.stop_requested is None and breaks.auto_timer_valid(self,breaks.player_timer(self))
         if kind=="ack":return bool(s.get("call"))
         if kind not in ("wait","leave") and s.get("call"):return False
         slots=s.get("slots",[])
@@ -95,8 +98,8 @@ class Qualifiers(Groups,Engine):
             if now-since<30:
                 pending[uid]=since
             else:
-                self.whisper(n,f"请下载 {self.s['key']} 并准备。如需协助请输入 !ref。",
-                             f"Please download {self.s['key']} and ready up. Type !ref if you need help.","map")
+                self.whisper(n,f"请下载 {self.s['key']} 并准备。如需帮助，请在比赛房间的聊天框中输入 !ref。",
+                             f"Please download {self.s['key']} and ready up. For help, type !ref in the match lobby chat.","map")
         self.no_map_since=pending
 
     def periodic_tip(self):
@@ -375,7 +378,7 @@ class Qualifiers(Groups,Engine):
                     self.call_ref(f"游戏名 @{n} 的 UID 是 #{v['uid']}，与名单 #{n} 不符，请核对名单 / Check numeric name")
                     return
                 if v["uid"] not in self.active_players() and n not in approved and not s.get("walkins"):
-                    self.whisper(n,"当前账号不在本场名单内，请输入 !ref 联系裁判。","Your name isn't on the roster. Please type !ref to contact a referee.","roster")
+                    self.whisper(n,"当前账号不在本场名单内。请在比赛房间的聊天框中输入 !ref 联系裁判。","Your name isn't on the roster. Please type !ref in the match lobby chat to contact a referee.","roster")
         if a["purpose"]=="final":
             active=set(self.active_players())
             if any(v["uid"] not in active for v in rows.values()):
