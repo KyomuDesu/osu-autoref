@@ -451,6 +451,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def select(self,k):
         for key in ("score_times","score_left","score_grace"):self.s.pop(key,None)
         self.s.pop("check_error",None)
+        self.s.pop("ready_issue",None)
+        self.s.pop("colour_fix",None)
         self.check_backoff=0
         self.last_check=None
         if not self.q and self.opt.get("lock_replay") and self.s.get("key")==k and self.s.get("lineup"):
@@ -826,23 +828,39 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             if key.startswith("FM") and self.opt["fm_quota"] and len(group)==size and not fm_valid(group,{**self.opt,"fm_size":size}):return None
         return faults
 
-    def ready_expired(self,a):
+    def ready_expired(self,a,first):
         s=self.s
-        zh=self.c.get("lang")=="zh"
-        reason="准备超时，请核对阵容与 Mod" if zh else "Ready timeout"
-        if self.opt["auto_team_timeout"] and not self.opt["force"]:
+        if first and self.opt["auto_team_timeout"] and not self.opt["force"]:
             teams=self.unready_teams(a)
-            if teams:
-                if len(teams)==2:
-                    reason="双方均未准备，请裁判处理。" if zh else "Neither team is ready."
-                else:
-                    team=teams.pop()
-                    options=self.team_timeout_options()
-                    if options and options[team]["allowed"] and s.get("timeout_attempt")!=s.get("attempt",0):
-                        self.team_timeout(team,"auto")
-                        return
-                    reason=self.label(team)+(" 尚未准备，本图无法再自动暂停。" if zh else " is not ready. No further automatic timeout is available.")
-        self.call_ref(reason)
+            if teams and len(teams)==1:
+                team=teams.pop()
+                options=self.team_timeout_options()
+                if options and options[team]["allowed"] and s.get("timeout_attempt")!=s.get("attempt",0):
+                    self.team_timeout(team,"auto")
+                    return
+        # This is a live check, not a referee hold. Keep listening for Ready.
+        if not s.get("ready_issue"):self.record(["ready expired",s["key"]])
+        rows=a["rows"]
+        owners={uid:t for t,ids in self.teams.items() for uid in ids}
+        size=self.c["size"]
+        fixed=self.c.get("ts",size)==size and all(len(t)==size for t in self.teams.values())
+        issues={}
+        for t in ("red","blue"):
+            count=sum(owners.get(v["uid"])==t for v in rows.values())
+            if count!=size:issues[t]=f"{count}/{size}"
+        for n,v in rows.items():
+            t=owners.get(v["uid"])
+            lo=1 if t=="red" else size+1
+            if not t:kind="unknown"
+            elif self.c.get("team_mode")!=0 and v.get("team")!=t:kind="colour"
+            elif fixed and not lo<=(v.get("slot") or 0)<lo+size:kind="slot"
+            elif v.get("missing"):kind="missing"
+            elif not v.get("ready"):kind="unready"
+            else:continue
+            issues.setdefault(kind,[]).append(v.get("display",n))
+        s["ready_issue"]=issues or {"check":True}
+        if not s.get("check_error") and (diff:=self.differences(a)):
+            s["check_error"]=" · ".join(diff)
 
     def expire(self):
         s=self.s
@@ -872,7 +890,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             self.review("Start not confirmed")
         elif p=="ready" and s.get("ready_check"):
             s.pop("ready_check",None)
-            self.call_ref("Ready check timed out")
+            self.snapshot=self.deferred=None
+            s.update(ready_issue={"incomplete":True},forced=False)
         elif p in ("draft","ready"):
             if p=="ready":
                 s["forced"]=self.opt["force"]
@@ -965,7 +984,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             self.poll_schedule()
             return False
         if now>=self.poll_at:
-            self.poll_at=float("inf") if self.preparing() else now+90
+            self.poll_at=float("inf") if self.preparing() or s.get("ready_issue") else now+90
             if s["phase"]=="lobby" and self.opt["auto_begin"]:
                 self.inspect("begin")
             elif s["phase"]=="ready":
@@ -1110,22 +1129,23 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         checking=not self.q and s["phase"]=="ready" and a["purpose"]=="start"
         if checking:s.pop("check_error",None)
         self._verify(a)
-        if checking and a["rows"] and s.get("check_error") and s["phase"]=="ready":
-            if s.pop("ready_check",False):
-                self.arm(0)
-                if self.opt["auto_team_timeout"] and not self.opt["force"]:
-                    self.call_ref(s["check_error"])
+        if not checking:return
+        if s["phase"]=="starting":
+            s.pop("ready_issue",None)
+            s.pop("ready_check",None)
+            self.check_backoff=0
+            return
+        if s["phase"]!="ready" or s.get("call"):return
+        first=s.pop("ready_check",False)
+        if first or s.get("ready_issue"):
+            if first:self.arm(0)
+            s["forced"]=False
+            self.ready_expired(a,first)
+        if s.get("check_error"):
             s["forced"]=False
             self.check_backoff=min(3,getattr(self,"check_backoff",0)+1)
             self.poll_at=self.clock()+[0,12,30,90][self.check_backoff]
-            return
-        if checking:self.check_backoff=0
-        if s.get("ready_check") and a["purpose"]=="start" and s["phase"] in ("ready","starting"):
-            s.pop("ready_check",None)
-            if s["phase"]=="ready":
-                self.arm(0)
-                s["forced"]=False
-                self.ready_expired(a)
+        else:self.check_backoff=0
 
     def _verify(self,a):
         s=self.s
@@ -1234,12 +1254,19 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 if self.c.get("team_mode")!=0 and any(v["team"]!=t for v in members):return
             if s.get("replay_ids") and sorted(ids)!=s["replay_ids"]:return
         if not self.q:
-            for n,v in rows.items():
+            fixes=[]
+            for v in rows.values():
                 side=next((t for t,l in self.teams.items() if v["uid"] in l),None)
-                if self.c.get("team_mode")==0: v["team"]=side
-                if side and v["team"]!=side:
-                    self.send(f"!mp team #{v['uid']} {side}")
-                    return
+                if self.c.get("team_mode")==0:v["team"]=side
+                if side and v["team"]!=side:fixes.append(f"!mp team #{v['uid']} {side}")
+            if fixes:
+                if fixes!=s.get("colour_fix"):
+                    s["colour_fix"]=fixes
+                    for cmd in fixes:self.send(cmd)
+                    self.poll_at=self.clock()+1
+                return
+            s.pop("colour_fix",None)
+            if len(ids)!=len(rows) or not ids<=known or any(len(ids.intersection(t))!=self.c["size"] for t in self.teams.values()):return
         if s.get("replay_ids") and len(ids)==len(s["replay_ids"]) and sorted(ids)!=s["replay_ids"]:
             self.call_ref("重赛阵容变化，请核对 / Replay roster changed")
             return
@@ -1275,7 +1302,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                         self.mod_notice=problem
                         return
         self.mod_notice=None
-        if self.preparing() and any(not v.get("ready") for v in rows.values()):return
+        if not self.q and not s.get("forced") and any(not v.get("ready") for v in rows.values()):return
         if s.get("forced") or a.get("short_start"):
             for v in rows.values():
                 if v.get("missing"):
@@ -1335,6 +1362,13 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                     s.update(phase="paused",before="ready",left=0,paused_by="ref")
             elif p=="starting" and msg in ("Aborted the match","Aborted the match start timer"):
                 s.update(phase="paused",before="ready",left=0,paused_by="ref")
+            return
+        if (not self.q and p=="ready" and not s.get("call")
+                and msg.rstrip(".!")=="All players are ready" and self.snapshot and self.snapshot.get("open")):
+            # The in-flight slot list predates Ready. Consume it, then query again.
+            self.snapshot["stale"]=True
+            self.deferred="start"
+            self.last_check=None
             return
         if msg.rstrip("!.")=="All players are ready" and (
                 (self.q and p=="paused" and s.get("before")=="ready" and s.get("break_owner") is not None)
@@ -1609,7 +1643,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             move=next(((u,k) for u in bad for k in targets[owners[u]] if k not in pos.values()),None)
             if move is None:
                 if any(uid not in owners for uid in pos) or n==8 or len(moves)>n*4:
-                    if not self.preparing():self.call_ref("需要空位换位")
+                    if self.s["phase"]!="ready":self.call_ref("需要空位换位")
                     return True
                 free=next(k for k in range(1,capacity+1) if k not in pos.values())
                 move=(bad[0],free)
@@ -1625,7 +1659,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             self.s.pop("seat_cmd",None)
             return False
         if moves==self.s.get("seat_cmd"):
-            if not self.preparing():self.call_ref("换位未生效，请检查房间")
+            if self.s["phase"]!="ready":self.call_ref("换位未生效，请检查房间")
             return True
         self.s["seat_cmd"]=moves
         for m in moves: self.send(m)

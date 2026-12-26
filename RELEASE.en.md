@@ -1,5 +1,5 @@
 - Fixed early lineup warnings during the ready timer. A valid lineup can still start as soon as everyone is ready.
-- Referees can use a team's timeout from the ready timeout prompt. The optional automatic rule checks the roster so a player on the wrong colour costs their own team a timeout.
+- If players are late, the lobby banner shows who is still unready. AutoRef rechecks and starts when everyone is ready. Referees can also recheck or use a team timeout from the banner. The optional automatic rule checks the roster so a player on the wrong colour costs their own team a timeout.
 - The lobby now explains who can type !unpause when everyone is ready. Ending a timeout at the last second no longer blocks the next one.
 - Referees can use !mp settings, !mp listrefs and !unpause without taking over.
 - Joining an existing match starts in manual control and leaves room settings and invitations alone.

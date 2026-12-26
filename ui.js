@@ -417,10 +417,27 @@ function update(){
  if(!state.s||screen!='live')return
  let {s,labels,left,online,demo,logs}=state
  let room=s.room_view||{}
- const issue=$('#checkIssue'),details=online&&s.phase==='ready'&&!s.manual?deskText(s.check_error):''
- if(issue.dataset.detail!==(details||'')){
-  issue.dataset.detail=details||'';issue.hidden=!details
-  issue.innerHTML=details?'<strong>'+E(details)+'</strong>'+B(t('重新核对','Recheck'),()=>act('recheck'),'small')+B(t('人工接管','Take over'),()=>act('manual',{on:true,auth}),'small'):''
+ const issue=$('#checkIssue')
+ const canCheck=online&&!state.q&&s.phase==='ready'&&!s.manual&&!s.call&&!s.closed&&!s.closing&&!s.readonly
+ const late=canCheck&&s.ready_issue
+ const details=canCheck?deskText(s.check_error):''
+ const signature=JSON.stringify([state.key,zh,late,details,state.teamTimeout,state.rechecking])
+ if(issue.dataset.detail!==signature){
+  issue.dataset.detail=signature
+  issue.hidden=!late&&!details
+  let parts=[]
+  if(late){
+   const tag=state.key+'|'+s.attempt+'|'+s.key+'|'+JSON.stringify(s.counts)
+   if(issue.dataset.rang!==tag){issue.dataset.rang=tag;ring()}
+   for(const side of ['red','blue'])if(late[side])parts.push(labels[side]+' '+late[side])
+   const kinds={unknown:t('名单外','Not on roster'),colour:t('队色错误','Wrong team colour'),slot:t('站位错误','Wrong slot'),missing:t('缺图','Missing map'),unready:t('未准备','Not ready')}
+   for(const [k,name] of Object.entries(kinds))if(late[k])parts.push(name+' · '+late[k].join(', '))
+   if(late.incomplete)parts.push(t('未收到完整的房间信息','Incomplete lobby response'))
+  }
+  if(details)parts.push(details)
+  if(late&&!parts.length)parts.push(t('请核对阵容与 Mod','Check the lineup and mods'))
+  const check=state.rechecking?'<button class="small" disabled>'+t('核对中…','Checking…')+'</button>':B(t('重新核对','Recheck'),()=>act('recheck'),'small primary')
+  issue.innerHTML=issue.hidden?'':'<div>'+(late?'<b>'+t('准备时间已到','Ready time expired')+'</b>':'')+'<span>'+E(parts.join('  /  '))+'</span></div>'+check+(state.teamTimeout?teamTimeoutButton():'')+B(t('人工接管','Take over'),()=>act('manual',{on:true,auth}),'small')
  }
  $('#rejoin').hidden=!!(online||demo||s.closed||!s.error||!s.channel||s.storage)
  const available=online&&!s.closed&&!s.closing
@@ -464,14 +481,14 @@ function update(){
   str=qualifierBoard(phase,left,slots)
   if($('#stats').dataset.qview!==str){$('#stats').innerHTML=str;$('#stats').dataset.qview=str}
  }
- let k=JSON.stringify([state.teamTimeout,state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
+ let k=JSON.stringify([issue.hidden,state.teamTimeout,state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
  if(k!=lastControl||!$('#actions').innerHTML){
  lastControl=k
  let cmd=(a,b,x,c='small')=>B(t(a,b),()=>act(x),c)
  const latest=state.undo?.[0]
  const undoButton=latest?B('↶ '+t('撤销 ','Undo ')+decisionLabel(latest),requestUndo,'small undo-action'):''
  $('#actions').innerHTML=s.phase==='done'&&!s.manual?'':state.q?row(qualifierActions(available,undoButton),'gap'):available?row(qualControls()+undoButton+(demo&&!s.manual&&!s.call&&s.phase!='done'?cmd('下一步 →','Step →','step','primary')+(s.phase=='starting'?cmd('模拟掉线','Simulate DC','dc'):''):'')+(!s.manual?(s.call?cmd('处理完成，继续比赛','Resolved · Continue','release','primary small'):s.phase=='paused'?(s.paused_by=='tech'?cmd('结束技术暂停','End technical pause','tech','primary'):cmd('裁判恢复','Continue','release')):['lobby','draft','choice','roll','ready','settle'].includes(s.phase)?cmd('技术暂停','Technical pause','tech'):'')+cmd('补邀缺席选手','Invite absent players','reinvite')+(s.phase=='lobby'?cmd('核对开赛','Begin','begin'):'')+(s.phase=='review'?cmd('重打','Replay','replay')+(state.q?cmd('批准补图','Make-up','makeup'):''):''):''),'gap'):''
- if(available&&state.teamTimeout)$('#actions').insertAdjacentHTML('beforeend',teamTimeoutButton())
+ if(available&&state.teamTimeout&&issue.hidden)$('#actions').insertAdjacentHTML('beforeend',teamTimeoutButton())
  if(available&&s.ref_order&&s.phase==='choice'&&!s.manual){
  const v={pick:'red',ban:'blue'}
  $('#actions').innerHTML=row(field(v,'pick','First Pick',labels)+field(v,'ban','First Ban',labels)+B(t('确认先手','Confirm order'),()=>act('order_entry',v),'primary'),'refOrder')

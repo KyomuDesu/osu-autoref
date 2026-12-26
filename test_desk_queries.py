@@ -221,20 +221,20 @@ class DeskQueries(unittest.TestCase):
             self.v.now+=120
             self.v.bot("Countdown finished")
             self.ready_reply("blue" if team=="red" else "ready")
-            self.assertTrue(self.s["call"])
+            self.assertTrue(self.s["ready_issue"])
             self.assertEqual(self.s["counts"],{team:1,team+":0":1})
 
     def test_auto_no_charge(self):
         for issue,counts in [("both",{}),("guest",{}),("mods",{}),("swap",{}),("ready",{"red":2}),("blue",{"blue:0":1})]:
             self.ready_expiry(issue,counts=counts.copy())
-            self.assertTrue(self.s.get("call"),issue)
+            self.assertTrue(self.s.get("ready_issue"),issue)
             self.assertEqual(self.s["counts"],counts)
             self.assertFalse(self.s.get("break_pending"))
 
     def test_desk_charge(self):
         for manual in (False,True):
             self.ready_expiry("both",False)
-            self.assertTrue(self.s.get("call"))
+            self.assertTrue(self.s.get("ready_issue"))
             if manual:self.d._do("manual",dict(on=True))
             data=dict(options=self.d._state()["teamTimeout"],room=self.d.key,team="blue",manual=manual)
             self.d._do("team_timeout",data)
@@ -264,7 +264,7 @@ class DeskQueries(unittest.TestCase):
             self.assertFalse(options[t]["allowed"])
             with self.assertRaises(ValueError):
                 self.d._do("team_timeout",dict(options=options,room=self.d.key,team=t,manual=False))
-        self.assertTrue(self.s["call"])
+        self.assertTrue(self.s["ready_issue"])
         self.s["key"]="TB"
         self.r.opt["no_tb_timeout"]=True
         self.assertIsNone(self.r.team_timeout_options())
@@ -317,8 +317,9 @@ class DeskQueries(unittest.TestCase):
             self.v.now+=1.1
             self.r.tick()
             self.ready_reply(issue)
-            self.assertEqual(bool(self.s.get("call")),bool(issue))
-            self.assertEqual(self.s["phase"],"paused" if issue else "starting")
+            self.assertFalse(self.s.get("call"))
+            self.assertEqual(bool(self.s.get("ready_issue")),bool(issue))
+            self.assertEqual(self.s["phase"],"ready" if issue else "starting")
 
     def timed_map(self,seconds=120,fixed=False):
         self.setup_room()
@@ -344,9 +345,9 @@ class DeskQueries(unittest.TestCase):
             self.pump()
             self.assertEqual(sum("!mp settings" in m for m in self.sent),1)
             self.ready_reply("color")
-            self.assertTrue(self.s.get("call"))
+            self.assertTrue(self.s.get("ready_issue"))
             self.v.bot("Countdown finished")
-            self.assertEqual(sum(x[1][0]=="ref request" for x in self.s["audit"]),1)
+            self.assertEqual(sum(x[1][0]=="ready expired" for x in self.s["audit"]),1)
 
     def test_silent_early_change_then_ready(self):
         for issue in ("color","extra","short","guest","ready"):
@@ -411,7 +412,95 @@ class DeskQueries(unittest.TestCase):
         self.v.bot("Countdown finished")
         self.pump()
         self.ready_reply("color")
+        self.assertTrue(self.s.get("ready_issue"))
+
+    def test_recheck_or_ready_after_expiry(self):
+        for trigger in ("button","event"):
+            self.ready_expiry("both",False)
+            self.assertEqual(self.s["ready_issue"]["unready"],["P0","P4"])
+            self.assertFalse(self.s.get("call"))
+            self.assertEqual(self.s["phase"],"ready")
+            self.v.now+=4
+            self.d._do("recheck",{})
+            self.assertTrue(self.d._state()["rechecking"])
+            self.pump()
+            self.ready_reply("ready")
+            self.assertEqual(self.s["ready_issue"]["unready"],["P0"])
+            self.assertFalse(self.d._state()["rechecking"])
+            self.v.now+=4
+            if trigger=="button":self.d._do("recheck",{})
+            else:self.v.bot("All players are ready")
+            self.pump()
+            self.ready_reply()
+            self.pump()
+            self.assertFalse(self.s.get("ready_issue"))
+            self.assertEqual(self.sent.count("PRIVMSG #mp_123 :!mp start 5"),1)
+
+    def test_ready_during_inflight_settings(self):
+        for during_expiry in (True,False):
+            if during_expiry:
+                self.timed_map()
+                self.v.now+=120
+                self.r.tick()
+            else:
+                self.ready_expiry("both",False)
+                self.v.now+=4
+                self.d._do("recheck",{})
+            self.pump()
+            self.v.bot("Room name: Test")
+            self.v.bot("Players: 2")
+            self.v.bot("Slot 1 Not Ready https://osu.ppy.sh/u/101 A [Team Red]")
+            self.v.bot("All players are ready!")
+            self.v.bot("Slot 2 Ready https://osu.ppy.sh/u/201 B [Team Blue]")
+            self.assertFalse(self.s.get("call"))
+            self.assertFalse(self.s.get("counts"))
+            self.v.now+=3.1
+            self.r.tick()
+            self.pump()
+            self.assertEqual(self.r.snapshot["purpose"],"start")
+            self.ready_reply()
+            self.v.bot("All players are ready!")
+            self.pump()
+            self.assertEqual(self.sent.count("PRIVMSG #mp_123 :!mp start 5"),1)
+            self.assertFalse(self.s.get("ready_issue"))
+
+    def test_ready_immediately_after_expiry(self):
+        self.ready_expiry("both",False)
+        self.v.bot("All players are ready")
+        self.v.bot("All players are ready!")
+        self.v.now+=3.1
+        self.r.tick()
+        self.pump()
+        self.ready_reply()
+        self.pump()
+        self.assertEqual(self.sent.count("PRIVMSG #mp_123 :!mp start 5"),1)
+        self.assertEqual(self.s["phase"],"starting")
+
+    def test_recheck_colour_once(self):
+        self.ready_expiry("color",False)
+        self.assertEqual(self.s["ready_issue"]["colour"],["P0"])
+        self.pump()
+        self.v.now+=4
+        self.r.tick()
+        self.pump()
+        self.ready_reply("color")
+        self.pump()
+        self.assertEqual(self.sent.count("PRIVMSG #mp_123 :!mp team #101 red"),1)
+        self.assertFalse(self.s.get("call"))
+        self.v.bot("P0 changed to Red.")
+        self.v.now+=4
+        self.r.tick()
+        self.pump()
+        self.ready_reply()
+        self.pump()
+        self.assertEqual(self.s["phase"],"starting")
+
+    def test_ref_still_interrupts_ready_banner(self):
+        self.ready_expiry("both",False)
+        self.d._event("P0","!ref")
         self.assertTrue(self.s.get("call"))
+        self.assertEqual(self.s["phase"],"paused")
+        self.assertRaises(ValueError,self.d._do,"recheck",{})
 
     def test_commands(self):
         self.setup_room()

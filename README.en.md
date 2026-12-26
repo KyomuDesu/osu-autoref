@@ -29,7 +29,7 @@ osu! limits how many lobbies a non-bot account can create, so once you have four
 
 **How do we ban or pick a map?** When it’s your team’s turn, type `ban HD1` or `pick NM2` in the lobby chat. You can also just type `HD1` or `NM2`. AutoRef knows whether it’s a ban or a pick from the current turn.
 
-**What if only one team is ready when time runs out?** Under **Timers → Ready timeout**, select **Use team timeout**. AutoRef checks players against the roster, so a blue player standing on red uses a blue timeout. If neither side is ready or the roster is unclear, the referee can click **Team timeout** in the prompt to check how many timeouts each team has left and choose a side.
+**What if only one team is ready when time runs out?** Under **Timers → Ready timeout**, select **Use team timeout**. AutoRef checks players against the roster, so a blue player standing on red uses a blue timeout. If neither side is ready or the roster is unclear, the referee can click **Team timeout** in the lobby banner to check the remaining allowances. If players ready up late, AutoRef checks the lineup and starts the game automatically.
 
 **When should I take over?** Click **Take over** if you need to change the map, start a game manually or settle a dispute. AutoRef pauses its own actions but keeps track of what happens in the lobby. Once the desk matches the actual state of play, click **Resume auto-ref**. If a point went to the wrong team, open **Review progress** first and correct the winner of that map. The score will update automatically.
 

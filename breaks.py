@@ -8,6 +8,8 @@ def due(r,manual_send=None):
     if s.get("break_issue") or s.get("break_pending"):return True
     if not s.get("extra_time"):return False
     s.pop("break_finished",None)
+    s.pop("ready_issue",None)
+    s.pop("check_error",None)
     entry=s["extra_time"][0]
     team,sec=entry[:2]
     if getattr(r,"live",False):

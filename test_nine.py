@@ -69,8 +69,9 @@ class BetaNine(TestCase):
         self.r.select("NM1")
         self.r.expire()
         self.r.verify(dict(purpose="start",rows={},mods=set()))
-        self.assertTrue(self.s["call"])
-        self.assertEqual(self.s["phase"],"paused")
+        self.assertFalse(self.s.get("call"))
+        self.assertTrue(self.s["ready_issue"])
+        self.assertEqual(self.s["phase"],"ready")
         self.assertNotIn("!mp start 5",self.out)
 
     def test_default_pause_and_own_history(self):

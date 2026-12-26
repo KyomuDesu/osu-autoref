@@ -543,7 +543,7 @@ class Desk(QualDesk,Simulation):
         from reconcile import revision
         token=r.manual_timer if s.get("manual") and hasattr(r,"manual_timer") else breaks.player_timer(r)
         can_stop=breaks.manual_timer_valid(r,token) if s.get("manual") else breaks.auto_timer_valid(r,token)
-        return dict(teamTimeout=r.team_timeout_options(),canUnpause=can_stop and r.stop_requested is None,protectForm=r.protect_form(),finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
+        return dict(rechecking=bool(r.snapshot or r.deferred=="start"),teamTimeout=r.team_timeout_options(),canUnpause=can_stop and r.stop_requested is None,protectForm=r.protect_form(),finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
                     left=round(r.remaining()),legal=r.legal() if s["phase"]=="draft" or (s.get("manual") and s["phase"]=="paused" and s.get("before")=="draft") else [],q=r.q,bo=r.c["bo"],key=self.key)
 
     def detach_finished(self):
@@ -792,7 +792,9 @@ class Desk(QualDesk,Simulation):
             return self._state()
         if op=="recheck":
             check(not s.get("manual") and s["phase"]=="ready" and not s.get("call"),"Not ready")
-            if not r.snapshot:r.inspect("start")
+            if not r.snapshot:
+                r.poll_at=float("inf")
+                r.inspect("start")
             return self._state()
         if op=="manual_map":
             code=d["code"]

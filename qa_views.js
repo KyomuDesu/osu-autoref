@@ -146,7 +146,7 @@ window.displayView=i=>{
  if(extra==='check')s.check_error='Harunari | Please enable NF.'
  if(extra?.startsWith('team')){
   state.teamTimeout={key,seconds:120,attempt:1,red:{remaining:1,allowed:true},blue:{remaining:0,allowed:false}}
-  s.call=t('双方均未准备，请裁判处理。','Neither team is ready.')
+  s.phase='ready';s.ready_issue={unready:['murorachi','Harunari']}
   s.paused_by='ref'
  }
  if(extra==='ref')s.call='Harunari · !ref'
@@ -171,6 +171,7 @@ window.displayView=i=>{
  if(extra==='close')Array.from(document.querySelectorAll('#tools button')).find(b=>b.textContent==='!mp close')?.click()
  const open={roster:showRoster,absent:absenceDialog,force:()=>{absenceDialog();$('dialog .danger').click()},time:changeTime,map:manualMap,align:alignDialog,review:reviewMatch,entry:chooseProtect,undo:requestUndo}
  if(open[extra])open[extra]()
+ if(extra==='teamAlert'&&($('dialog').open||$('#checkIssue').hidden))throw Error('Ready banner missing')
  if(extra==='teamOptions'||extra==='teamConfirm')teamTimeoutDialog()
  if(extra==='teamConfirm')$('dialog .teamTimeoutList button').click()
  if(extra==='missed'){

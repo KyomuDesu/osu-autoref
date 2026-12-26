@@ -294,7 +294,10 @@ body[data-view=edit] .stageTabs button:not(.active):hover,body[data-view=edit] .
 .check.purge{display:flex;align-items:center;gap:10px;color:#993b2e;margin:12px 0;padding:3px 0}
 #rejoin[hidden]{display:none}
 #checkIssue:not([hidden]){display:flex;align-items:center;gap:10px;background:#ffefd7;color:#763e0b;padding:10px 14px;border-radius:9px}
-#checkIssue strong{flex:1;overflow-wrap:anywhere}
+#checkIssue>div{flex:1;min-width:0;overflow-wrap:anywhere}
+#checkIssue b,#checkIssue span{display:block}
+#checkIssue b+span{margin-top:2px;font-size:13px}
+#checkIssue button{min-width:92px;height:36px;padding:0 12px}
 .rulesHeader{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 18px}
 .rulesNav{display:flex;gap:3px;border-radius:10px;background:#e7edec;padding:4px}
 .rulesNav button{padding:7px 15px;background:transparent;border:0;font-size:14px;color:#506564;border-radius:7px}
