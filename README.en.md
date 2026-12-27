@@ -29,7 +29,7 @@ osu! limits how many lobbies a non-bot account can create, so once you have four
 
 **What if someone doesn’t show up for qualifiers?** If players are still missing when the ready timer runs out, AutoRef waits for your call. Click **Start short-handed** to let a late player sit out a few maps or stop waiting for someone who won’t be playing at all.
 
-**How do we call a map?** On your turn, send `NM4` or put the action before or after the code, as in `pick nm4`, `nm4 ban` or `prot nm4`. Use `p` for Pick or public Protect and `b` for Ban. Call one map per message. Typos like `pck nm4` still work on a Pick turn. If the action conflicts with the current turn, AutoRef asks you to resend the call.
+**How do we call a map?** On your turn, send `NM4` or put the action before or after the code, as in `pick nm4`, `nm4 ban` or `prot nm4`. Use `p` for Pick or public Protect and `b` for Ban. Send the call on its own. A typo like `pck nm4` still works, but “how about NM4” counts as chat. If the action conflicts with the current turn, AutoRef asks you to resend the call.
 
 **What if only one team is ready when time runs out?** Under **Timers → Ready timeout**, select **Use team timeout**. AutoRef checks players against the roster, so a blue player standing on red uses a blue timeout. If neither side is ready or the roster is unclear, the referee can click **Team timeout** in the lobby banner to check the remaining allowances. If players ready up late, AutoRef checks the lineup and starts the game automatically.
 

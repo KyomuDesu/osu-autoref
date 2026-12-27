@@ -17,28 +17,44 @@ DEFAULT = dict(roll_seconds=45, protect_seconds=90, protect_expire="skip", remin
                auto_begin=True, fm_quota=False, allow_ez=True, tb_ez="", fm_ez="",
                grace=0, percentage=0, tb_pause=False, ban_seconds=90, tech_seconds=120)
 
-# A map token drives the decision. Action words only veto conflicting intent.
-_DRAFT_MAP = re.compile(r"\b(?:(?:nm|hd|hr|dt|fm)[0-9]+|tb)\b",re.ASCII)
-_DRAFT_INTENT = {
-    "pick": re.compile(r"\b(?:pick(?:ing|ed|s)?|pck)\b|选图|选(?!手|择)",re.ASCII),
-    "ban": re.compile(r"\b(?:ban(?:s|ned|ning)?|b)\b|禁图|禁",re.ASCII),
-    "protect": re.compile(r"\bprot(?:ect(?:s|ed|ing)?)?\b|保图|保护",re.ASCII),
-}
-_DRAFT_CHAT = re.compile(
-    r"[?？]|://|!(?:ref|timeout|unpause|mp)\b|\b(?:no|not|never|don['’]?t|do not|cancel|undo|skip|play|instead|or)\b"
-    r"|别|不要|不选|不禁|不保|撤销|取消|还是|吗|么",re.ASCII)
+# Parse the whole message. Never infer a call from a map mentioned in chat.
+_DRAFT_MAP = re.compile(r"(?:nm|hd|hr|dt|fm)[1-9][0-9]*")
+_DRAFT_SEPARATOR = re.compile(r"\s*[:：]\s*|\s+")
+_DRAFT_WORDS = {"b":"ban", "ban":"ban", "pick":"pick", "protect":"protect", "prot":"protect"}
+
+def _draft_spellings():
+    # Limit typo tolerance to adjacent swaps, doubled keys and dropped letters
+    # in longer words. Fuzzy substitutions would turn "can NM4" into a Ban.
+    words = _DRAFT_WORDS.copy()
+    for word, intent in _DRAFT_WORDS.items():
+        if len(word)<3:continue
+        for i in range(len(word)):
+            words[word[:i]+word[i]+word[i:]]=intent
+            if i+1<len(word):
+                words[word[:i]+word[i+1]+word[i]+word[i+2:]]=intent
+            if word in ("pick","protect") and i>0:
+                words[word[:i]+word[i+1:]]=intent
+    return words
+
+_DRAFT_SPELLINGS = _draft_spellings()
 
 def draft_call(msg, action):
     text=re.sub(r"\x03(?:[0-9]{1,2}(?:,[0-9]{1,2})?)?|[\x02\x0f\x16\x1d\x1f]", "", msg).strip().lower()
-    if text.startswith(("!", "/", "[autoref]")) or _DRAFT_CHAT.search(text):return None,"ignore"
-    codes=_DRAFT_MAP.findall(text)
-    if len(codes)!=1 or codes[0]=="tb" or codes[0][2]=="0":return None,"ignore"
-    intents={name for name,pattern in _DRAFT_INTENT.items() if pattern.search(text)}
-    if re.search(r"\bp\b",text,re.ASCII):
-        if action not in ("pick","protect"):return codes[0].upper(),"conflict"
-        intents.add(action)
-    if intents-{action}:return codes[0].upper(),"conflict"
-    return codes[0].upper(),"explicit" if intents else "implicit"
+    if _DRAFT_MAP.fullmatch(text):
+        return text.upper(),"implicit"
+    parts=_DRAFT_SEPARATOR.split(text,maxsplit=2)
+    if len(parts)!=2:return None,"ignore"
+    word,code=parts
+    if _DRAFT_MAP.fullmatch(word):
+        word,code=code,word
+    if not _DRAFT_MAP.fullmatch(code):return None,"ignore"
+    if word=="p":
+        matches=action in ("pick","protect")
+    else:
+        intent=_DRAFT_SPELLINGS.get(word)
+        if not intent:return None,"ignore"
+        matches=intent==action
+    return code.upper(),"explicit" if matches else "conflict"
 
 def fm_valid(members,opt):
     hd=hr=False

@@ -28,11 +28,23 @@ class DraftCalls(unittest.TestCase):
                             self.assertEqual(v.s["key"], "NM4")
 
     def test_map_token_without_exact_verb(self):
-        for action, msg in [("pick", "pck nm4"), ("pick", "we pick: NM4 please"),
-                            ("ban", "那就nm4吧"), ("protect", "nm4 prto")]:
+        for action, msg in [("pick", "pck nm4"), ("pick", "NM4 pcik"),
+                            ("ban", "bna nm4"), ("protect", "nm4 prto")]:
             v = self.match(action)
             v.r.player("b", msg)
             self.assertEqual(v.s["log"], [["blue", action, "NM4"]])
+
+    def test_discussion_is_silent(self):
+        for action in ("pick","ban","protect"):
+            v = self.match(action)
+            for msg in ("nm4吧","选nm3吧","感觉可以nm1","那就nm4吧","how about nm4",
+                        "pick nm4?", "nm4？", "nm4 吧", "we pick: NM4 please", "can nm4",
+                        "nm4 or nm2", "nm4 nm4", "ban nm4 pick", "nm4 is good", "nm4 lol",
+                        "nm4:", "nm4/prot", "not nm4", "pick nm4 吗", "https://test/nm4"):
+                with self.subTest(action=action, msg=msg):
+                    v.r.player("b", msg)
+                    self.assertEqual(v.s["step"], 0)
+                    self.assertFalse(v.out)
 
     def test_conflicting_intent(self):
         for action, wrong in (("ban", ["p", "pick", "prot", "protect"]), ("pick", ["b", "ban", "prot", "protect"]), ("protect", ["b", "ban", "pick"])):
