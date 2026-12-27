@@ -1,0 +1,404 @@
+import sys,time,json,threading,re,traceback,uuid
+from pathlib import Path
+from copy import deepcopy
+from datetime import datetime
+from referee import validate,check
+from players import parse_list,invite,norm
+from connection import Link,room_channel,authenticate
+from schedule import parse_start,ZONES,default_zone
+from guide import build_rooms,title
+from engine import Engine,DEFAULT
+from simulation import Simulation
+import vault,osu_api
+from messages import translate
+
+ROOT=Path(__file__).resolve().parent
+DATA=(Path(sys.executable).parent if getattr(sys,"frozen",False) else ROOT.parent)/"RefData7"
+
+def expand(actions,pattern,protect=None):
+    seq=[]
+    counts={}
+    for a in actions:
+        if not a: continue
+        check(a in ("pick","ban","protect"),"Unknown action")
+        i=counts.get(a,0)
+        order="ABAB" if a=="pick" else (protect or pattern) if a=="protect" else pattern
+        seq.extend(a+t for t in ("BA" if order=="ABBA" and i%2 else "AB"))
+        counts[a]=i+1
+    return " ".join(seq)
+
+def configure(p,j,auth=None,preview=False,progress=None):
+    stage=p["stages"][j]
+    shared=p.get("common",{})
+    match=next((m for m in p.get("games",[]) if m["id"]==p.get("current") and m["sid"]==stage.get("sid")),None)
+    if "games" in p: check(match,"请先选一场比赛 / Select a match")
+    g={**stage,**shared,**(match or {})}
+    q=stage["q"]
+    n=g["size"] if q else p["size"]
+    o={**DEFAULT,**g["opt"]}
+    o["roll_seconds"]=45
+    o.update(personal=False,global_pick=False,grace=0,tb_pause=False,allow_skip=False,fm_quota=not q)
+    o["fm_min"]=min(n,max(2,min(o.get("fm_min",2),n-1)))
+    if q: g.update(makeups=True,late="ref")
+    for k,v in DEFAULT.items():
+        if type(v)==int: check(type(o[k])==int and 0<=o[k]<=86400,k+" out of range")
+    check(0<o["pause_seconds"]<=3600 and o["per_game"]>0 and o["percentage"]<=100,"检查暂停秒数、次数和掉线比例")
+    ab=p["short"].strip() or p["name"].strip()
+    check(bool(ab),"请填写赛事名称 / Tournament name required")
+    if q:
+        check(g["room"] in build_rooms(g["groups"],g["extra"]),"请选择房间 / Select lobby")
+        teams={"players":parse_list(g["rosters"].get(g["room"],""))}
+        room=title(ab,g["room"])
+        labels={}
+    else:
+        teams={t:parse_list(g[t]) for t in ("red","blue")}
+        check(n<=p["ts"] and all(n<=len(v)<=p["ts"] for v in teams.values()),"检查上场人数和名单容量 / Check roster size")
+        labels={t:str(v[0]) if n==1 else g[t+"Name"].strip() for t,v in teams.items()}
+        check(all(labels.values()),"请填双方队名 / Both team names required")
+        room="!mp make "+ab
+    pairs={}
+    for line in g["mult"].splitlines():
+        if line.strip():
+            a,sep,b=line.partition("=")
+            check(sep and a.strip() not in pairs,"Player = 1.1")
+            pairs[a.strip()]=b.strip()
+    check(p["score"] in (0,3),"Only Score / ScoreV2")
+    c=dict(room=room,teams=teams,labels=labels,ts=p["ts"],size=n,invite="all" if q else p["invite"],
+           lang=p["lang"],mode=0,score=p["score"],team_mode=0 if q or (n==1 and p["h2h"]) else 2,
+           rules=[],no_fail=p["nf"],options=o,
+           ez=g["ez"] or p["ez"],map_ez=g["factors"],multipliers=pairs,stage=g["name"],
+           passes=g["passes"],clear_seconds=g["clear"],solo_seconds=g["solo"],late=g["late"],makeups=g["makeups"],
+           draft=expand(g["actions"],g["pattern"],g.get("protectPattern")),bo=1+2*g["actions"].count("pick"),order=g["order"],
+           roll_policy=g.get("roll_policy","split"),protect_first=g["protect"],pick_first=g["pick"],ban_first=g["ban"],reverse_roll=g["reverse"],
+           ready_seconds=g["ready"],draft_seconds=g["draft"])
+    check(not q or (g["passes"]>=1 and min(g["clear"],g["solo"])>0),"检查补图时限 / Check make-up times")
+    for f in [*(v for v in g["factors"].values() if v),o["fm_ez"] or "1",o["tb_ez"] or "1"]:
+        check(re.fullmatch(r"\d{1,4}(\.\d{1,6})?",str(f)) and float(f)>0,"Invalid EZ multiplier")
+    c["map_ez"]={k:v for k,v in c["map_ez"].items() if v}
+    validate(c,g["pool"])
+    if not q:
+        check(2*(g["actions"].count("protect")+g["actions"].count("ban"))<len(c["maps"]),"保图与禁图数量过多 / Too few maps")
+    if match: c["game_ref"]=dict(profile=p["id"],id=match["id"])
+    if g.get("kind") in ("swiss","group"):
+        for m in g.get("fixtures",[]):
+            if m["id"]==g.get("active") and (m["red"],m["blue"],m["a"],m["b"])==(g["red"],g["blue"],g["redName"],g["blueName"]):
+                c["fixture"]=dict(profile=p["id"],stage=g["sid"],id=m["id"])
+    if g["scheduled"]:
+        steps=[]
+        for m,a in g["penalties"]:
+            check(a in (["warn","ref","absent"] if q else ["warn","ref","ff","ban","protect","both"]) and m>(steps[-1][0] if steps else -1),"迟到分钟数须递增 / Use increasing minutes")
+            steps.append([m,a])
+        c["schedule"]=dict(tz=g.get("tz",p["tz"]),start=parse_start(g["date"],g["time"],g.get("tz",p["tz"])),rules=steps,full=g["full"])
+    if auth and auth.get("client") and auth.get("secret"):
+        c["duration"]=osu_api.verify(auth["client"],auth["secret"],c,progress or (lambda x:None))
+    if not preview and o["percentage"] and not (q and c["makeups"]): check(c.get("duration") and all(c["duration"].values()),"请在设置中填写 OAuth 并核对谱面掉血时长 / Check OAuth and map hit length")
+    if not q:
+        if n==1:
+            for t,v in teams.items():
+                if not preview and isinstance(v[0],int): check(c.get("resolved"),"1v1 数字 UID 请配置 OAuth 或改填游戏名 / Enter names or use OAuth")
+                labels[t]=c.get("resolved",{}).get(str(v[0]),labels[t])
+        c["room"]="!mp make "+ab+": "+labels["red"]+" vs "+labels["blue"]
+        check(len(c["room"].encode())<300 and not re.search(r"[\r\n\x00]",c["room"]),"Invalid room title")
+    return c
+
+def dump(name,value):
+    path=DATA/name
+    temp=path.with_suffix(".tmp")
+    temp.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding="utf8")
+    temp.replace(path)
+
+def read(path):
+    return json.loads(path.read_text("utf8"))
+
+class Desk(Simulation):
+    def __init__(self):
+        DATA.mkdir(exist_ok=True)
+        self.lock=threading.RLock()
+        self.login=None
+        self.link=self.ref=self.pending=None
+        self.online=False
+        self.logs=[]
+        self.session=""
+        self.key=""
+        self.last=None
+        self.timer=None
+        threading.Thread(target=self._loop,daemon=True).start()
+
+    def note(self,nick,msg):
+        self.logs.append([time.strftime("%H:%M:%S"),nick,msg])
+        if self.key:
+            with (DATA/(self.key+".log")).open("a",encoding="utf8") as f:
+                f.write(json.dumps(self.logs[-1],ensure_ascii=False)+"\n")
+
+    def _save(self):
+        if self.ref and self.session=="live":
+            state=dict(c=self.ref.c,s=self.ref.s)
+            if state!=self.last:
+                dump(self.key+".json",state)
+                self.last=deepcopy(state)
+
+    def _send(self,m):
+        r=self.ref
+        if not m.startswith("!") and m not in r.c["rules"]:
+            m=translate(m,r)
+        if self.session=="demo":
+            self.note("→",m)
+            return
+        if m.startswith("!mp timer "):
+            self.timer=(m,r.s["phase"],r.s["step"],r.s.get("attempt"))
+        if m in ("!mp aborttimer","!mp abort") or (r.s["phase"]=="paused" and m.startswith("!mp timer ")):
+            self.link.urgent.put(m)
+        elif r.s.get("call") or r.s.get("manual"):
+            if not m.startswith("!"): self.link.manual.put(m)
+        else:
+            self.link.out.put(m)
+
+    def _valid(self,m):
+        s=self.ref.s
+        if m=="!mp aborttimer": return True
+        if m=="!mp abort": return s["phase"]=="aborting"
+        if s.get("call") or s.get("manual"): return False
+        if m=="!mp start 5": return s["phase"]=="starting"
+        if m.startswith("!mp timer "): return self.timer==(m,s["phase"],s["step"],s.get("attempt")) and bool(s.get("deadline"))
+        return True
+
+    def _event(self,n,m):
+        r=self.ref
+        s=r.s
+        self.note(n,m)
+        if n=="@joined":
+            self.online=True
+            s.pop("error",None)
+            s["channel"]=m
+            if self.restore:
+                if s["phase"] in ("starting","playing","aborting"): r.review("Reconnect: verify the last result")
+                s["manual"]=False
+                r.manual(True)
+                self.link.hold=True
+                self.link.manual.put("!mp settings")
+            else: r.setup()
+        elif n=="@offline":
+            self.online=False
+            self.pending=None
+            s["error"]=m
+        elif n=="•" and m=="登录成功" and self.pending:
+            try: vault.save(*self.pending)
+            except Exception as e: self.note("!",str(e))
+            self.pending=None
+        elif n=="→":
+            if m.startswith("!mp timer ") and self._valid(m) and not s.get("manual"):
+                r.arm(int(m.split()[-1]))
+                if s["phase"]=="paused": s["timer_sent"]=True
+            if m=="!mp close": s["closed"]=True
+        elif n=="BanchoBot": r.system(m)
+        elif n!="•": r.player(n,m)
+
+    def _loop(self):
+        while True:
+            time.sleep(.06)
+            with self.lock:
+                if not self.link: continue
+                try:
+                    while not self.link.events.empty(): self._event(*self.link.events.get_nowait())
+                    if self.online:
+                        r=self.ref
+                        r.waiting=not self.link.out.empty() or not self.link.urgent.empty()
+                        if not r.s.get("call"): r.tick()
+                    self._save()
+                except Exception as e:
+                    self.link.hold=True
+                    self.online=False
+                    self.ref.s["error"]=str(e)
+                    self.note("!",traceback.format_exc())
+
+    def _start(self,d,op):
+        check(not self.ref,"Disconnect first")
+        check(op!="live" or not d["p"].get("sample"),"Offline sample only")
+        auth=d.get("auth",{})
+        if op!="demo": check(self.login,"请先登录 / Sign in first")
+        self.restore=op=="restore"
+        state=None
+        ch=None
+        if self.restore:
+            check(re.fullmatch("match-[0-9a-f]+",d["key"]),"Bad key")
+            old=read(DATA/(d["key"]+".json"))
+            c,state=old["c"],old["s"]
+            ch=room_channel(state["channel"])
+        else:
+            c=configure(d["p"],d["j"],auth if op=="live" else None,op=="demo")
+            if d.get("channel"): ch=room_channel(d["channel"])
+        if op!="demo":
+            nick,pw=self.login
+            if not pw:
+                pair=vault.read()
+                if pair and pair[0]==nick: pw=pair[1]
+            check(re.fullmatch(r"[A-Za-z0-9_\[\] -]{1,16}",nick) and pw and not re.search(r"[\r\n]",pw),"请填写 IRC 登录信息 / IRC login required")
+            self.pending=None
+        self.logs=[]
+        self.last=self.timer=None
+        self.session="demo" if op=="demo" else "live"
+        self.key=d["key"] if self.restore else "match-"+uuid.uuid4().hex
+        self.ref=r=Engine(c,self._send,state)
+        self.online=r.preview=op=="demo"
+        r.live=not r.preview
+        if r.preview: r.setup()
+        else:
+            self.link=Link(nick,pw,c["room"],ch)
+            self.link.valid=self._valid
+        self._save()
+
+    def _state(self):
+        if not self.ref: return {}
+        r=self.ref
+        s=r.s
+        return dict(s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
+                    left=round(r.remaining()),legal=r.legal() if s["phase"]=="draft" else [],q=r.q,bo=r.c["bo"],key=self.key)
+
+    def dispatch(self,op,d):
+        with self.lock:
+            try: return dict(ok=True,data=self._do(op,d))
+            except Exception as e:
+                self.note("!",str(e))
+                return dict(ok=False,error=str(e))
+
+    def _do(self,op,d):
+        if op=="login":
+            check(not self.ref,"Disconnect first")
+            nick=d["nick"].strip()
+            pw=d.get("pw","")
+            if not pw:
+                pair=vault.read()
+                if pair and nick==pair[0]: pw=pair[1]
+            authenticate(nick,pw)
+            if d.get("remember"): vault.save(nick,pw)
+            else: vault.forget()
+            self.login=(nick,pw)
+            return nick
+        if op=="logout":
+            check(not self.ref,"Disconnect first")
+            vault.forget()
+            self.login=None
+            return
+        if op=="boot":
+            profiles=DATA/"profiles.json"
+            try: pair=vault.read()
+            except Exception: pair=None
+            games=[]
+            results=[]
+            played=[]
+            for f in sorted(DATA.glob("match-*.json"),key=lambda f:-f.stat().st_mtime):
+                old=read(f)
+                if old["s"]["phase"]=="done" and old["c"].get("game_ref"):
+                    played.append(dict(**old["c"]["game_ref"],wins=old["s"]["wins"]))
+                if old["s"]["phase"]=="done" and old["c"].get("fixture"):
+                    results.append(dict(**old["c"]["fixture"],score=[old["s"]["wins"][t] for t in ("red","blue")]))
+                if old["s"].get("channel") and not old["s"].get("closed") and old["s"]["phase"]!="done":
+                    games.append([f.stem,old["s"]["channel"],old["c"]["room"]])
+            return dict(account=self.login[0] if self.login else "",played=played,results=results,profiles=read(profiles) if profiles.exists() else [],nick=pair[0] if pair else "",games=games,
+                        zones=list(ZONES),tz=default_zone(),opt=DEFAULT,state=self._state())
+        if op=="delete_profile":
+            key=d["id"]
+            if self.ref and self.ref.c.get("game_ref",{}).get("profile")==key:
+                raise ValueError("请先断开该赛事的比赛 / Disconnect this match first")
+            path=DATA/"profiles.json"
+            profiles=read(path) if path.exists() else []
+            remaining=[item for item in profiles if item.get("id")!=key]
+            check(key and len(profiles)-len(remaining)==1,"赛事不存在或 ID 重复 / Profile missing or ambiguous")
+            dump("profiles.json",remaining)
+            return remaining
+        if op=="save":
+            if (DATA/"profiles.json").exists() and not (DATA/"profiles-before-beta8.json").exists():
+                dump("profiles-before-beta8.json",read(DATA/"profiles.json"))
+            dump("profiles.json",d["profiles"])
+            return
+        if op=="forget": vault.forget(); return
+        if op=="export":
+            f="report-"+uuid.uuid4().hex[:8]+".json"
+            dump(f,dict(state=self._state(),log=self.logs,config=self.ref.c if self.ref else None))
+            return str(DATA/f)
+        if op=="verify":
+            info=[]
+            c=configure(d["p"],d["j"],d.get("auth"),True,info.append)
+            return [c["room"],*info]
+        if op in ("demo","live","restore"): self._start(d,op)
+        if op=="disconnect":
+            self._save()
+            if self.link: self.link.stop.set()
+            self.link=self.ref=self.pending=None
+            self.online=False
+            self.key=""
+            return
+        if op in ("state","demo","live","restore"): return self._state()
+        r=self.ref
+        s=r.s
+        check(self.online,"Offline")
+        if op=="adjust":
+            check(s.get("manual") and not r.q and s["phase"]=="paused" and s["before"] in ("draft","ready","roll","choice"),"Pause between maps first")
+            vals=[d["red"],d["blue"]]
+            check(all(type(i)==int and 0<=i<=r.c["bo"]//2 for i in vals),"Invalid score")
+            r.record(["manual score",s["wins"].copy(),vals])
+            s["wins"]=dict(zip(("red","blue"),vals))
+        elif op=="step": self.demo()
+        elif op=="dc" and r.preview: r.mock_dc=True; self.demo()
+        elif op=="manual":
+            on=not s.get("manual")
+            if self.link:
+                check(on or self.link.manual.empty(),"请等待指令发出 / Wait for pending commands")
+                self.link.hold=on
+                if on: self.link.discard_pending()
+            r.manual(on)
+        elif op=="send":
+            m=d["m"].strip()
+            check(s.get("manual") and m and len(m.encode())<=380 and not re.search(r"[\r\n\x00]",m),"Invalid message")
+            if self.link: self.link.manual.put(m)
+            else: self.note("→",m)
+        elif op=="close" and s["phase"]=="done" and not s.get("closed"):
+            if self.link: self.link.out.put("!mp close") if not s.get("manual") else self.link.manual.put("!mp close")
+            else: s["closed"]=True
+        elif op=="release" and not s.get("manual"): r.release()
+        elif op=="tech": r.tech()
+        elif op=="begin": r.inspect("begin")
+        elif op=="sync": r.inspect("start" if s["phase"]=="ready" else "sync")
+        elif op=="reinvite":
+            for v in sum(r.teams.values(),[]): self._send(invite(v))
+        elif op=="replay" and s.get("key") and s["phase"] in ("review","settle","ready"): r.replay("Referee decision")
+        elif op=="makeup" and s["phase"]=="review": r.enqueue_missing(True)
+        else: raise ValueError("请检查当前阶段 / Check current phase")
+        self._save()
+        return self._state()
+
+def page():
+    return (ROOT/"index.html").read_text("utf8").replace("/*STYLE*/",(ROOT/"style.css").read_text("utf8")).replace("/*SCRIPT*/","\n".join((ROOT/f).read_text("utf8") for f in ("ui.js","rounds.js","pool.js","editor.js","workspace.js","motion.js")))
+
+if __name__=="__main__":
+    import webview
+    testing="--self-test" in sys.argv
+    if testing:
+        import tempfile
+        DATA=Path(tempfile.mkdtemp())
+        vault.read=lambda:None
+    desk=Desk()
+    class Bridge:
+        def dispatch(self,op,d): return desk.dispatch(op,d)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta 10",html=page(),js_api=Bridge(),width=1230,height=830,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    def smoke():
+        report=[]
+        try:
+            for i in range(80):
+                time.sleep(.25)
+                if window.evaluate_js('document.querySelector("main button")!==null'): break
+            report.append(window.evaluate_js('document.body.innerText.slice(0,500)'))
+            report.append(window.evaluate_js("sample();newGame();Array.from({length:10},(_,i)=>{step=i;draw();return document.querySelector('h1').innerText})"))
+            for j in [1,0]:
+                p=window.evaluate_js("j="+str(j)+";g=p.stages[j];newGame();JSON.stringify(p)")
+                desk._start(dict(p=json.loads(p),j=j),"demo")
+                for i in range(100):
+                    if desk.ref.s["phase"]=="done": break
+                    desk.demo()
+                report.append([j,i,desk.ref.s["phase"],desk.ref.s["wins"]])
+                desk._do("disconnect",{})
+        except Exception: report.append(traceback.format_exc())
+        finally:
+            (DATA.parent/"studio-seven-report.json" if not getattr(sys,"frozen",False) else Path(sys.executable).with_suffix(".smoke.txt")).write_text(json.dumps(report,ensure_ascii=False),"utf8")
+            window.destroy()
+    webview.start(smoke if testing else None,gui="edgechromium")

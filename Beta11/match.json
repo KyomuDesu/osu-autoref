@@ -1,0 +1,19 @@
+{
+  "room": "!mp make LDC S2: (Red) vs (Blue)",
+  "pool": "match.txt",
+  "rules": ["Red first in title. Captains only for draft. Use pick NM1 or ban HD1."],
+  "teams": {
+    "red": [101,102,103,104,105,106,107,108],
+    "blue": [201,202,203,204,205,206,207,208]
+  },
+  "invite": "all",
+  "size": 4,
+  "bo": 9,
+  "order": "choice",
+  "draft": "banA banB banB banA pickA pickB pickA pickB pickA pickB pickA pickB",
+  "draft_seconds": 120,
+  "ready_seconds": 120,
+  "no_fail": true,
+  "multipliers": {},
+  "ez": "1.5"
+}

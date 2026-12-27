@@ -1,0 +1,12 @@
+{
+  "room": "!mp make LDC S2: (Qualifiers) vs (Lobby C12)",
+  "pool": "qual.txt",
+  "rules": ["资格赛按图池顺序进行，请上场选手下载好谱面后点准备。"],
+  "teams": {"players": [101, 102, 103, 104]},
+  "size": 4,
+  "passes": 1,
+  "ready_seconds": 90,
+  "no_fail": true,
+  "multipliers": {},
+  "ez": "1"
+}

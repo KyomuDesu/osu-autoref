@@ -1,0 +1,581 @@
+import json
+import re
+import sys
+import time
+import tkinter as tk
+from tkinter import ttk, messagebox
+from tkinter.scrolledtext import ScrolledText
+from pathlib import Path
+from connection import Link
+from engine import Engine
+from panels import Options
+from tkinter import simpledialog
+from referee import Ref, load, validate, check, MODS, LONG, OTHER
+
+BASE = Path(__file__).resolve().parent
+HOME = Path(sys.executable).parent if getattr(sys, "frozen", False) else BASE
+DATA = HOME / "RefData"
+COLORS = ("#192440", "#da4272", "#20796a")
+PHASE = dict(lobby="等待入场", roll="等待双方 !roll", choice="队长选择顺序", draft="禁选",
+             ready="等待 Ready", starting="开图倒计时", playing="进行中", review="待复核", done="已完赛")
+
+
+def save(file, obj):
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(file)
+
+
+def button(parent, title, action, color=COLORS[0]):
+    b = tk.Button(parent, text=title, command=action, bg=color, fg="white", relief="flat",
+                  activebackground="#435475", activeforeground="white", padx=12, pady=6, cursor="hand2")
+    b.pack(side="left", padx=(0,7))
+    return b
+
+
+def row(parent):
+    f = ttk.Frame(parent)
+    f.pack(fill="x", pady=5)
+    return f
+
+
+def label(parent, text):
+    ttk.Label(parent, text=text).pack(side="left", padx=(0,6))
+
+
+def entry(parent, title, width=7, **kw):
+    label(parent,title)
+    v = tk.StringVar()
+    ttk.Entry(parent, textvariable=v, width=width, **kw).pack(side="left", padx=(0,12), expand=width>40, fill="x")
+    return v
+
+
+def box(parent, title, height=4, width=20):
+    f = ttk.Frame(parent)
+    f.pack(side="left", fill="both", expand=True, padx=(0,8))
+    ttk.Label(f,text=title).pack(anchor="w")
+    t = tk.Text(f, height=height, width=width, relief="flat", bd=0, font=("Consolas",11), padx=9,pady=5,undo=True,
+                foreground="#192440",highlightthickness=1,highlightbackground="#c9d2e2",highlightcolor="#308b85")
+    t.pack(fill="both", expand=True)
+    return t
+
+
+def put(widget, text):
+    widget.delete("1.0","end")
+    widget.insert("1.0",text)
+
+
+def get(widget):
+    return widget.get("1.0","end-1c").strip()
+
+
+PHASE.update(settle="等待结算",paused="暂停",aborting="正在中止")
+
+class Form(ttk.Frame):
+    def __init__(self, parent, q):
+        super().__init__(parent, padding=15)
+        self.q = q
+        self.file = DATA / ("qual.json" if q else "match.json")
+        c = json.loads(self.file.read_text("utf-8")) if self.file.exists() else load(BASE/self.file.name)
+        self.room = entry(row(self),"建房指令",65)
+        self.room.set(c["room"])
+        f = row(self)
+        self.size = entry(f,"每队上场" if not q else "上场总人数",4)
+        self.size.set(c["size"])
+        self.ready = entry(f,"每图准备秒数",5)
+        self.ready.set(c["ready_seconds"])
+        self.num = entry(f,"轮数" if q else "BO",4)
+        self.num.set(c["passes" if q else "bo"])
+        self.nf = tk.BooleanVar(value=c["no_fail"])
+        ttk.Checkbutton(f,text="No Fail",variable=self.nf).pack(side="left",padx=4)
+        self.only = tk.BooleanVar(value=c.get("invite")=="captains")
+        if not q:
+            ttk.Checkbutton(f,text="只邀队长",variable=self.only).pack(side="left")
+            self.timer = entry(f,"Pick 秒数",5)
+            self.timer.set(c["draft_seconds"])
+        f = row(self)
+        self.ids = {}
+        for t in (["players"] if q else ["red","blue"]):
+            b = box(f,dict(players="邀请 UID · 用逗号、空格或换行分隔", red="红队 UID · 队长放首位",blue="蓝队 UID · 队长放首位")[t],2)
+            put(b,", ".join(map(str,c["teams"][t])))
+            self.ids[t] = b
+        self.rules = box(f,"赛前公告 · 每行一条",2,32)
+        put(self.rules,"\n".join(c["rules"]))
+        label(row(self),"图池    每行填一个难度 ID，按从左到右、从上到下的顺序编号。空组可留白。")
+        f = row(self)
+        self.maps = {}
+        for group in list(MODS)[:4 if q else 6]:
+            b = box(f,group,6 if q else 4,10)
+            put(b,"\n".join(v for k,v in c["maps"].items() if k.startswith(group)))
+            self.maps[group] = b
+        if not q:
+            f = row(self)
+            self.options = ["高点选 Pick 顺序，低点选 Ban 顺序","高点先选，低点先禁","免 Roll，红队为 A"]
+            self.order = ttk.Combobox(f,state="readonly",values=self.options,width=35)
+            self.order.current(["choice","high","fixed"].index(c["order"]))
+            self.order.pack(side="left",padx=(0,12))
+            for n in (1,2,0):
+                button(f,f"各禁 {n} 图",lambda n=n:self.preset(n))
+            self.draft = entry(row(self),"禁选顺序",70)
+            self.draft.set(c["draft"])
+            label(row(self),"A、B 分别代表该动作的先手、后手。改 BO 后点上方按钮生成，也可直接编辑顺序。决胜局自动用 TB。")
+        f = row(self)
+        self.mult = entry(f,"个人倍率（UID=倍率，空格分隔）",30)
+        self.mult.set(" ".join(k+"="+str(v) for k,v in c["multipliers"].items()))
+        self.ez = entry(f,"EZ 倍率",6)
+        self.ez.set(c["ez"])
+        if q:
+            label(row(self),"资格赛按整组记录每图总分。多人轮换时，房内只留本图上场的选手。")
+
+    def preset(self,n):
+        if self.num.get().isdigit() and 1 <= int(self.num.get()) <= 99:
+            bans = ["","banA banB","banA banB banB banA"][n]
+            self.draft.set((bans+" "+"pickA pickB "*(int(self.num.get())//2)).strip())
+
+    def read(self):
+        teams = {k:[int(i) for i in re.split(r"[,，\s]+", get(v)) if i] for k,v in self.ids.items()}
+        pool = "\n".join("["+k+"]\n"+get(v) for k,v in self.maps.items())
+        c = dict(teams=teams, room=self.room.get().strip(), size=int(self.size.get()),
+                 ready_seconds=int(self.ready.get()), no_fail=self.nf.get(), ez=self.ez.get(),
+                 rules=get(self.rules).splitlines(),multipliers=dict(x.split("=") for x in self.mult.get().split()))
+        if self.q:
+            c.update(passes=int(self.num.get()))
+        else:
+            c.update(bo=int(self.num.get()), invite="captains" if self.only.get() else "all",
+                     order=["choice","high","fixed"][self.order.current()], draft=self.draft.get(),
+                     draft_seconds=int(self.timer.get()))
+        validate(c,pool)
+        save(self.file,c)
+        return c
+
+
+class Desk:
+    def __init__(self,root):
+        self.root = root
+        self.link = self.ref = None
+        self.online = False
+        self.session = None
+        self.paused = False
+        root.title("AutoRef    /    osu! 赛事裁判台")
+        root.geometry(f"{min(1140,root.winfo_screenwidth()-40)}x{min(800,root.winfo_screenheight()-85)}")
+        root.minsize(900,650)
+        root.option_add("*Font",("Microsoft YaHei UI",10))
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TEntry",padding=3,bordercolor="#c9d2e2",lightcolor="white",darkcolor="white")
+        style.configure("TLabelframe",bordercolor="#d5dce7")
+        style.configure("TLabelframe.Label",font=("Microsoft YaHei UI",11,"bold"))
+        style.configure(".",font=("Microsoft YaHei UI",10),background="#f1f4fa",foreground=COLORS[0])
+        style.configure("TNotebook.Tab",padding=(20,7))
+        style.map("TNotebook.Tab",background=[("selected","white")],foreground=[("selected",COLORS[1])])
+        self.banner = tk.Label(root,text="  AUTO REF       /       选择赛制，填写名单和图池，先试一次离线演练",anchor="w",
+                               bg=COLORS[0],fg="white",font=("Microsoft YaHei UI",12,"bold"),pady=11)
+        self.banner.pack(fill="x")
+        bottom = ttk.Frame(root,padding=(15,8))
+        bottom.pack(side="bottom",fill="x")
+        self.nick = entry(bottom,"osu! 用户名",16)
+        self.pw = entry(bottom,"IRC 密码",15,show="•")
+        button(bottom,"保存",lambda:self.start("save"))
+        button(bottom,"离线演练",lambda:self.start("demo"),COLORS[2])
+        button(bottom,"正式建房",lambda:self.start("live"),COLORS[1])
+        button(bottom,"恢复上场",lambda:self.start("resume"))
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both",expand=True,padx=12,pady=8)
+        self.forms = [Form(self.tabs,True),Form(self.tabs,False)]
+        self.live = ttk.Frame(self.tabs,padding=14)
+        for f,title in zip([*self.forms,self.live],["资格赛","正赛","裁判台"]):
+            self.tabs.add(f,text=title)
+        self.options=Options(self)
+        self.auto=False
+        self.clock=ttk.Label(self.live,font=("Microsoft YaHei UI",11,"bold"),foreground=COLORS[2])
+        self.clock.pack(anchor="w")
+        self.status = ttk.Label(self.live,font=("Microsoft YaHei UI",17,"bold"),text="尚未开始")
+        self.status.pack(anchor="w")
+        self.poolbar=ttk.Label(self.live,foreground="#3b5a76",wraplength=850)
+        self.poolbar.pack(anchor="w",pady=3)
+        f = row(self.live)
+        for title,act in [("开始流程","begin"),("检查开图","check"),("刷新名单","sync"),("重打本图","replay"),
+                          ("跳过复赛图","skip"),("结束连接","end")]:
+            button(f,title,lambda a=act:self.action(a))
+        self.next = button(f,"演练下一步",self.demo,COLORS[2])
+        self.play=button(f,"自动演练",self.play_demo,COLORS[2])
+        f=row(self.live)
+        for title,key in [("暂停 / 恢复","pause"),("技术暂停","tech"),("处理争议","review"),("补分","score"),("导出成绩","csv")]:
+            button(f,title,lambda k=key:self.control(k),"#435475")
+        self.draft_label=ttk.Label(f,text="",foreground="#53637e")
+        self.draft_label.pack(side="left")
+        self.hint = ttk.Label(self.live,text="离线演练不会连接服务器。")
+        self.hint.pack(anchor="w",pady=5)
+        self.log = ScrolledText(self.live,height=8,font=("Microsoft YaHei UI",10),bg="#17223b",fg="#f2f6fc",state="disabled",padx=12,pady=9,wrap="word")
+        self.log.pack(fill="both", expand=True)
+        f = row(self.live)
+        self.manual = entry(f,"裁判消息 / !mp 指令",55)
+        button(f,"发送",self.manual_send)
+        root.protocol("WM_DELETE_WINDOW",self.close)
+        root.after(150,self.tick)
+
+    def play_demo(self):
+        if self.session!="demo" or not self.ref:
+            return
+        self.auto=not self.auto
+        self.play.configure(text="停止演练" if self.auto else "自动演练")
+        if self.auto:
+            self.cycle(self.ref)
+
+    def cycle(self,ref):
+        if not self.auto or ref is not self.ref:
+            return
+        if ref.s["phase"] in ("done","review","paused"):
+            self.auto=False
+            self.play.configure(text="自动演练")
+            return
+        self.demo()
+        self.root.after(800,lambda:self.cycle(ref))
+
+    def control(self,k):
+        if not self.online:
+            return
+        r=self.ref
+        s=r.s
+        p=s["phase"]
+        if k=="csv":
+            import csv
+            path=DATA/((s["channel"] or "demo").strip("#")+"_scores.csv")
+            try:
+                with path.open("w",encoding="utf-8-sig",newline="") as f:
+                    out=csv.writer(f)
+                    out.writerow(["Round","Map","ID","Team","UID","Name","EZ","Raw","Multiplier","Score"])
+                    for i,x in enumerate(s["results"],1):
+                        for v in x["players"]:
+                            out.writerow([i,x["key"],x["id"],v["team"],v["uid"],"'"+v["name"],v["ez"],v["raw"],v["factor"],v["value"]])
+                self.note("已导出",str(path))
+            except OSError as e:
+                self.note("导出失败",str(e))
+        elif k=="pause":
+            if p=="paused":
+                r.resume()
+            else:
+                r.pause("ref",0)
+        elif k=="tech":
+            r.pause("tech",r.opt["tech_seconds"])
+        elif k=="review" and p=="review" and s.get("previous")=="draft":
+            s.update(phase="draft",warned=False)
+            r.prompt()
+        elif k=="score" and p=="review" and s.get("lineup"):
+            for name in s["lineup"]:
+                val=simpledialog.askinteger("核实原始分",name,initialvalue=s["scores"].get(name),minvalue=0,maxvalue=99999999)
+                if val is None or s["phase"]!="review":
+                    return
+                r.record(["score",name,s["scores"].get(name),val])
+                s["scores"][name]=val
+            if messagebox.askyesno("补分","确认本图已经结束，按录入的原分结算？"):
+                r.finish()
+        else:
+            self.note("提示","禁选争议可重新计时。成绩争议可补分或重打。")
+        self.refresh()
+
+    def note(self,name,text):
+        self.log.configure(state="normal")
+        self.log.insert("end",f"{time.strftime('%H:%M:%S')}  {name}  {text}\n")
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
+    def send(self,msg):
+        if self.link:
+            if msg.startswith("!mp timer "):
+                self.last_timer=(msg,self.ref.s["phase"],self.ref.s["step"],self.ref.s.get("attempt"))
+            self.link.out.put(msg)
+        else:
+            self.note("模拟 →",msg)
+
+    def start(self,mode):
+        try:
+            check(not self.ref,"请先在裁判台结束当前连接")
+            resume = mode=="resume"
+            if resume:
+                data = json.loads((DATA/"last.json").read_text("utf-8"))
+                c,s = data["config"],data["state"]
+                check(s["channel"] and s["phase"]!="done","没有可恢复的房间")
+            else:
+                i = self.tabs.index("current")
+                check(i<2,"请先选资格赛或正赛")
+                c,s = self.forms[i].read(),None
+                c["options"]=self.options.read()
+                save(self.options.file,c["options"])
+                c["duration"]={k:self.options.maps.get(v,0) for k,v in c["maps"].items()}
+                if mode=="live" and c["options"]["auto_abort"] and c["options"]["percentage"]:
+                    check(all(c["duration"].values()),"请先在 osu! API 核对谱面时长")
+            if mode=="save":
+                messagebox.showinfo("已保存","下次启动会自动加载。")
+                return
+            if mode!="demo":
+                check(not (c.get("teams",{}).get("red")==list(range(101,109)) or c["teams"].get("blue")==list(range(201,209)) or c["teams"].get("players")==[101,102,103,104]) or resume,
+                      "当前为示例名单。请先换成实际参赛者 UID。")
+                nick,pw = self.nick.get().strip(),self.pw.get()
+                check(re.fullmatch(r"[\w \[\]-]+",nick) and pw and not re.search(r"\s",pw),"请填写用户名和专用 IRC 密码")
+                check(not set(c["maps"].values()).intersection(str(i) for i in range(100001,100017)) or
+                      messagebox.askyesno("示例检查","检测到和示例相同的地图 ID。确认都已核实？"),"已取消")
+                title = "重新加入 "+s["channel"] if resume else c["room"]+"\n将向配置中的选手发送邀请，并更新最近场次存档。"
+                if not messagebox.askyesno("正式连接",title+"\n请确认所有 UID 和地图已核实。IRC 使用明文传输，继续吗？"):
+                    return
+                self.link = Link(nick,pw,c["room"],s["channel"] if resume else None)
+                self.pw.set("")
+            self.ref = Engine(c,self.send,s)
+            if self.link:
+                def valid(msg,r=self.ref):
+                    state=r.s
+                    if msg=="!mp start 5":
+                        return state["phase"]=="starting"
+                    if msg=="!mp abort":
+                        return state["phase"]=="aborting"
+                    if msg.startswith("!mp timer "):
+                        return (msg,state["phase"],state["step"],state.get("attempt"))==getattr(self,"last_timer",None)
+                    return True
+                self.link.valid=valid
+            self.ref.preview=mode=="demo"
+            self.play.configure(text="自动演练",state="normal" if mode=="demo" else "disabled")
+            self.online = mode=="demo"
+            self.session = "demo" if self.online else ("resume" if resume else "live")
+            self.tabs.select(2)
+            self.next.configure(state="normal" if self.online else "disabled")
+            self.note("•","离线演练  "+c["room"] if self.online else "正在连接 Bancho…")
+            if self.online:
+                self.ref.setup()
+            self.refresh()
+        except Exception as e:
+            messagebox.showerror("请检查设置",str(e))
+
+    def refresh(self):
+        r = self.ref
+        if not r:
+            return
+        s = r.s
+        p = s["phase"]
+        available=r.legal() if p=="draft" else [k for k in r.pool if k not in s["used"]]
+        self.poolbar.configure(text=("可选    " if p=="draft" else "图池    ")+"   ".join(available)[:128])
+        self.draft_label.configure(text="  ".join((("红" if t=="red" else "蓝")+" "+("禁" if a=="ban" else "选")+(k or "跳过")) for t,a,k in s["log"][-4:]))
+        source = "离线演练" if self.session=="demo" else (s["channel"] or "连接中")
+        self.banner.configure(text="  AUTO REF       /       "+source+"     "+PHASE[p])
+        desc = f"完成 {len(s['results'])} / {len(r.pool)*r.c['passes']}" if r.q else "红队  {red}  –  {blue}  蓝队".format(**s["wins"])
+        current = s["turn"]+" "+s["action"] if p=="draft" else (s["key"] or "")
+        self.status.configure(text=f"{source}     {desc}      {current}   {PHASE[p]}")
+        h = dict(lobby="等选手入场后点「开始流程」。",ready="全员 Ready 后自动核对 UID、队色、图和 Mods。也可以点「检查开图」。",
+                 draft="只接受当前队长完整输入，例如 pick NM1 或 ban HD2。",review="请核对房间记录，待本图停止后重打。"+s.get("reason",""),
+                 done="比赛已结束。正式成绩已保存在 RefData，房间由裁判手动关闭。").get(p,"")
+        if p=="done" and self.session=="demo":
+            h="演练结束，可导出成绩。点结束连接后可开始新场次。"
+        if p=="lobby" and r.opt["auto_begin"]:
+            h="入场条件满足后自动开始"
+        self.hint.configure(text="点击「自动演练」模拟整场，或单步查看。" if self.session=="demo" and p not in ("done","review") else h)
+        if self.session!="demo" and s["channel"]:
+            data = dict(config=r.c,state=s)
+            save(DATA/(s["channel"][1:]+".json"),data)
+            save(DATA/"last.json",data)
+        if s["results"] and len(s["results"])!=getattr(r,"shown",0):
+            r.shown=len(s["results"])
+            result=s["results"][-1]
+            self.note("成绩",result["key"]+"  "+str(result["totals"]))
+
+    def tick(self):
+        try:
+            while self.link and not self.link.events.empty():
+                nick,msg = self.link.events.get_nowait()
+                self.note(nick,msg)
+                r = self.ref
+                if nick=="@offline":
+                    self.reset()
+                    self.banner.configure(text="  已断线    "+msg+"   ·   输入 IRC 密码后可恢复上场")
+                    break
+                if nick=="@joined":
+                    self.online=True
+                    r.s["channel"]=msg
+                    if self.session=="live":
+                        r.setup()
+                    else:
+                        if r.s["phase"] in ("starting","playing","aborting"):
+                            r.review("Reconnect: verify last game")
+                        elif r.s["phase"] in ("draft","ready","settle"):
+                            r.pause("ref",0)
+                        r.inspect("sync")
+                elif nick=="BanchoBot":
+                    r.system(msg)
+                elif nick not in ("→","•"):
+                    r.player(nick,msg)
+                self.refresh()
+            if self.ref and self.online:
+                r=self.ref
+                if self.link:
+                    r.waiting=not self.link.out.empty()
+                    if r.waiting and r.s["phase"] in ("draft","ready"):
+                        if r.s.get("deadline"):
+                            r.s["deadline"]+=time.monotonic()-getattr(self,"last_tick",time.monotonic())
+                    if r.tick():
+                        self.refresh()
+                self.last_tick=time.monotonic()
+                self.clock.configure(text=("模拟时钟" if r.preview else ("剩余 %d 秒"%int(r.remaining()+.99) if r.s.get("deadline") else "已连接"))+"     "+r.c["room"].split(" ",2)[-1][:60])
+        except Exception as e:
+            self.note("错误",str(e))
+            self.reset()
+        finally:
+            self.root.after(150,self.tick)
+
+    def reset(self):
+        self.auto=False
+        self.clock.configure(text="")
+        self.draft_label.configure(text="")
+        if self.link:
+            self.link.stop.set()
+        self.link=self.ref=None
+        self.online=False
+        self.status.configure(text="已停止")
+        self.banner.configure(text="  AUTO REF       /       未连接")
+        self.hint.configure(text="回到赛制标签页开始新场次，或恢复最近一次正式比赛。")
+
+    def close(self):
+        if not self.link or messagebox.askyesno("退出","关闭后将停止自动裁判。要继续挂着请最小化。确认退出？"):
+            self.reset()
+            self.root.destroy()
+
+    def manual_send(self):
+        if self.online:
+            msg=self.manual.get().strip()
+            if not msg or len(msg.encode())>350 or re.search(r"[\r\n]",msg):
+                return
+            if re.match(r"!mp\s+(start|timer)\b",msg,re.I):
+                self.note("•","请通过裁判台控制开图和计时")
+                return
+            if msg.startswith("!") and not messagebox.askyesno("执行指令",msg):
+                return
+            self.send(msg)
+            self.manual.set("")
+
+    def action(self,a):
+        if not self.ref:
+            return
+        if a=="end":
+            if not self.link or messagebox.askyesno("断开","停止自动裁判并清空未发送消息？房间不会自动关闭。"):
+                self.reset()
+            return
+        if not self.online:
+            return
+        r,s=self.ref,self.ref.s
+        p=s["phase"]
+        if self.session=="demo" and a in ("begin","check","sync"):
+            self.demo()
+            return
+        if a=="begin" and p=="lobby":
+            r.inspect("begin")
+        elif a=="check" and p=="ready":
+            r.inspect("start")
+        elif a=="sync":
+            r.inspect("sync")
+        elif a=="replay" and p in ("review","ready","starting","playing") and s["key"] and s.get("previous")!="draft" and messagebox.askyesno("重打","确认服务器已停赛？将清空本图未结算分数。"):
+            r.replay("Referee replay")
+        elif a=="skip" and r.q and p=="ready" and len(s["results"])>=len(r.pool):
+            if messagebox.askyesno("跳图","确认跳过本轮这张图？"):
+                s["results"].append(dict(key=s["key"],id=r.pool[s["key"]],totals={},players=[],skipped=True))
+                r.advance()
+        else:
+            self.note("•","当前阶段无需此操作")
+        self.refresh()
+
+    def demo(self):
+        if not self.ref or self.session!="demo":
+            return
+        r=self.ref
+        s=r.s
+        p=s["phase"]
+        def chat(name,msg):
+            self.note(name,msg)
+            if name=="BanchoBot":
+                r.system(msg)
+            else:
+                r.player(name,msg)
+        def bot(msg):
+            chat("BanchoBot",msg)
+        if p=="lobby":
+            r.names={t:ids[0] for t,ids in r.teams.items()}
+            r.begin()
+        elif p=="roll":
+            for t,n in zip(OTHER,[83,44]):
+                chat(t,"!roll")
+                bot(f"{t} rolls {n} point(s)")
+        elif p=="choice":
+            for act,t in s["deciders"].items():
+                chat(t,act+" first")
+        elif p=="draft":
+            k=r.legal()[0]
+            chat(s["turn"],s["action"]+" "+k)
+        elif p=="ready":
+            bot("All players are ready")
+            bot("Room name: Demo")
+            bot("Beatmap: https://osu.ppy.sh/b/"+r.pool[s["key"]]+" Demo")
+            bot("Team mode: "+("HeadToHead" if r.q else "TeamVs")+", Win condition: ScoreV2")
+            bot("Active mods: "+", ".join(k for k,v in LONG.items() if v in r.mods()))
+            bot("Players: "+str(r.c["size"]*len(r.teams)))
+            i=0
+            for t,ids in r.teams.items():
+                for j,uid in enumerate(ids[:r.c["size"]]):
+                    i+=1
+                    extra=""
+                    if "Freemod" in r.mods():
+                        if s["key"].startswith("FM") and r.opt["fm_quota"]:
+                            extra=" / Hidden" if j==0 else " / HardRock"
+                        elif j==min(1,r.c["size"]-1) and r.opt["allow_ez"]:
+                            extra=" / Easy"
+                    meta="" if r.q else " [Team "+t.title()+extra+"]"
+                    bot(f"Slot {i} Ready https://osu.ppy.sh/u/{uid} {t}{j or ''}{meta}")
+        elif p=="starting":
+            bot("The match has started!")
+            win="blue" if len(s["results"])%2 else "red"
+            for n in s["lineup"]:
+                score=900000 if n.startswith(win) else 620000
+                bot(f"{n} finished playing (Score: {score}, PASSED).")
+            bot("The match has finished!")
+        elif p=="settle":
+            r.expire()
+        self.refresh()
+
+
+if __name__=="__main__":
+    root=tk.Tk()
+    if "--self-test" in sys.argv:
+        import tempfile,traceback
+        root.withdraw()
+        DATA=Path(tempfile.mkdtemp(prefix="AutoRefTest-"))
+        report=[]
+        messagebox.showerror=lambda *args: report.append(str(args))
+        try:
+            d=Desk(root)
+            for i,bo,limit in [(0,0,0),(1,9,0),(1,5,1),(1,3,2)]:
+                d.tabs.select(i)
+                root.update_idletasks()
+                if bo:
+                    d.forms[i].num.set(bo)
+                    d.forms[i].preset(1 if bo<9 else 2)
+                    d.options.vars["pick_limit"].set(str(limit))
+                    d.options.vars["nm_limit"].set(str(limit))
+                d.start("demo")
+                for j in range(100):
+                    if d.ref.s["phase"]=="done":
+                        break
+                    d.demo()
+                state=d.ref.s
+                report.append([bo,state["phase"],len(state["results"]),state["wins"]])
+                if state["phase"]!="done" or len(state["results"])!=(bo or 5):
+                    raise ValueError("simulation failed")
+                d.reset()
+            report.append("PASS")
+        except Exception:
+            report.append(traceback.format_exc())
+        save(HOME/"selftest.json",report)
+        root.destroy()
+        sys.exit(0 if report[-1]=="PASS" else 1)
+    try:
+        DATA.mkdir(exist_ok=True)
+        desk=Desk(root)
+    except Exception as exc:
+        messagebox.showerror("启动失败",str(exc))
+        root.destroy()
+    else:
+        root.mainloop()
