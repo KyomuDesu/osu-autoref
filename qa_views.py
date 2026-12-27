@@ -127,6 +127,7 @@ def show():
         else:
             if "--english" in sys.argv:ev("zh=false")
             ev("displayView(viewMode==='dialogs'?cases.findIndex(c=>c[2]==='"+("dc" if "--english" in sys.argv else "time")+"'):0)")
+            if "--mixed" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='mixed'))")
             time.sleep(.3)
             print(ev("[cases.length,cases[currentIndex][0],measureDesk(),err]"),flush=True)
             w.show()

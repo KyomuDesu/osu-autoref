@@ -58,6 +58,31 @@ class Session:
         channel=re.search(r"(?:^|[ :])(#mp_\d+)(?:\s|$)",target,re.I)
         dest=channel[1].lower() if channel else None
         active=[x for x in self.rooms if not x.stop.is_set()]
+        if bot and cmd in ("PRIVMSG","NOTICE"):
+            # A private list response has no channel. Bind it only to one recent request.
+            private=target.lower()==self.nick.lower()
+            now=time.monotonic()
+            candidates=[x for x in active if x.joined and (private or dest==x.channel)
+                        and 0<=now-getattr(x,"refs_sent",-10)<8]
+            if len(candidates)==1:
+                link=candidates[0]
+                header=re.fullmatch(r"(?:The )?(?:match )?referees?(?: for (?:this|the) match)?(?: are)?\s*:\s*(.*)",text.strip(),re.I)
+                if header:
+                    link.refs_until=now+3 if not header[1] else 0
+                    link.refs_private=private
+                    link.refs_lines=[]
+                    link.events.put(("@refs",text))
+                    return
+                if now<getattr(link,"refs_until",0) and private==link.refs_private:
+                    from chat import names
+                    entries=names(text)
+                    if entries and re.fullmatch(r"[a-zA-Z0-9_\[\] -]{1,16}(?:,\s*[a-zA-Z0-9_\[\] -]{1,16})*",text.strip()) and not re.search(r"ready|countdown|aborted|started",text,re.I):
+                        link.refs_lines.extend(entries)
+                        link.events.put(("@refs","Referees: "+", ".join(link.refs_lines)))
+                        return
+                    link.refs_until=0
+            elif private and len(candidates)>1:
+                for link in candidates:link.refs_until=0
         if cmd in ("PRIVMSG","NOTICE") and bot and target.lower()==self.nick.lower():
             room=re.search(r"(?:https?://osu\.ppy\.sh/(?:mp|community/matches)/|#mp_)(\d+)",text,re.I)
             dest="#mp_"+room[1] if room else None
@@ -197,6 +222,9 @@ class Session:
                     if m=="!mp abort":x.abort_sent=True
                     if re.fullmatch(r"!mp start(?: \d+)?",m,re.I):x.start_sent=True
                     if target==x.channel:
+                        if m.strip().lower()=="!mp listrefs":
+                            x.refs_sent=time.monotonic()
+                            x.refs_until=0
                         x.echoes.append((now,m))
                         x.events.put((origin,m))
                     else:x.events.put(("@private","PM → "+target+"  "+m))

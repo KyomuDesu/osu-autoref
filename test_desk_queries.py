@@ -44,6 +44,21 @@ class DeskQueries(unittest.TestCase):
                     "Slot 2  Not Ready https://osu.ppy.sh/u/999 Guest  [Team Blue / Relax]"]:
             self.d._event("BanchoBot",msg)
 
+    def test_ref_list_split(self):
+        for target in ("Ref","#mp_123"):
+            self.setup_room()
+            self.query("!mp listrefs")
+            def line(sender,text):
+                self.session.route(f":{sender}!x@host PRIVMSG {target} :{text}",self.sent.append)
+                self.pump()
+            line("BanchoBot","Match referees:")
+            line("Player","Imposter")
+            line("BanchoBot","Kyomu")
+            line("BanchoBot","Ref Two")
+            self.assertFalse(self.d.badges.is_referee("Imposter"))
+            self.assertTrue(self.d.badges.is_referee("kyomu"))
+            self.assertTrue(self.d.badges.is_referee("Ref_Two"))
+
     def test_isolated_settings(self):
         for qual in (True,False):
             for phase in ("lobby","roll","choice","draft","ready","starting","playing","settle","paused","review","done"):
@@ -224,8 +239,26 @@ class DeskQueries(unittest.TestCase):
             self.assertTrue(self.s["ready_issue"])
             self.assertEqual(self.s["counts"],{team:1,team+":0":1})
 
+    def test_repair_mods_before_charge(self):
+        for retry in ("","mods"):
+            self.ready_expiry("mods")
+            self.pump()
+            self.assertEqual(sum("!mp mods NF" in m for m in self.sent),1)
+            self.assertFalse(self.s.get("ready_issue"))
+            self.assertFalse(self.s["counts"])
+            self.v.now+=3.1
+            self.r.tick()
+            self.pump()
+            self.assertEqual(self.sent[-1],"PRIVMSG #mp_123 :!mp settings")
+            self.ready_reply(retry)
+            self.pump()
+            self.assertEqual(sum("!mp mods NF" in m for m in self.sent),1)
+            self.assertEqual(bool(self.s.get("ready_issue")),bool(retry))
+            self.assertEqual(self.s["phase"],"ready" if retry else "starting")
+            self.assertFalse(self.s["counts"])
+
     def test_auto_no_charge(self):
-        for issue,counts in [("both",{}),("guest",{}),("mods",{}),("swap",{}),("ready",{"red":2}),("blue",{"blue:0":1})]:
+        for issue,counts in [("both",{}),("guest",{}),("swap",{}),("ready",{"red":2}),("blue",{"blue:0":1})]:
             self.ready_expiry(issue,counts=counts.copy())
             self.assertTrue(self.s.get("ready_issue"),issue)
             self.assertEqual(self.s["counts"],counts)

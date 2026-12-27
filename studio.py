@@ -247,6 +247,9 @@ class Desk(QualDesk,Simulation):
         if m=="!mp aborttimer": return True
         if m=="!mp abort": return s["phase"]=="aborting"
         if s.get("call") or s.get("manual"): return False
+        if m.startswith("!mp mods ") and s["phase"]=="ready":
+            return (s.get("room_view",{}).get("status") not in ("starting","playing")
+                    and m=="!mp mods "+(" ".join(self.ref.mods()) or "None"))
         if m=="!mp start 5": return (s["phase"]=="starting" and not s.get("start_sent")
             and s.get("room_view",{}).get("status") not in ("starting","playing"))
         if m.startswith("!mp timer "): return self.timer==(m,s["phase"],s["step"],s.get("attempt")) and bool(s.get("deadline"))
@@ -637,7 +640,7 @@ class Desk(QualDesk,Simulation):
             path=DATA/"preferences.json"
             prefs=read(path) if path.exists() else {}
             if d:
-                prefs.update({k:d[k] for k in ("notesSeen","autoUpdate","autoLogin","sound","volume","lang","hideApi","rememberApi","repo","autoSync") if k in d})
+                prefs.update({k:d[k] for k in ("notesSeen","autoUpdate","autoLogin","sound","volume","lang","hideApi","rememberApi","repo","autoSync","appearance","accent","textSize") if k in d})
                 dump(path.name,prefs)
             return prefs
         if op=="ring":
@@ -1085,7 +1088,12 @@ class Desk(QualDesk,Simulation):
         return self._state()
 
 def page():
-    return (ROOT/"index.html").read_text("utf8").replace("/*STYLE*/",(ROOT/"style.css").read_text("utf8")).replace("/*SCRIPT*/","\n".join((ROOT/f).read_text("utf8") for f in ("desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
+    import base64
+    styles = (ROOT/"style.css").read_text("utf8")
+    for font in ("Inter", "SC"):
+        data = (ROOT/"fonts"/(font+".woff2")).read_bytes()
+        styles = styles.replace("/*"+font+"*/",base64.b64encode(data).decode("ascii"))
+    return (ROOT/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","\n".join((ROOT/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
 
 if __name__=="__main__":
     import webview
@@ -1101,7 +1109,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v1.3.4",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.0",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

@@ -37,7 +37,7 @@ window.setupViews=mode=>{
  ['删除赛事','page','del'],['删除场次','page','delgame'],['账号凭据','page','api'],['验证提示','page','invalid'],
  ...['规则导入','规则导出','图池导入','图池导出','比赛导入','比赛导出','GitHub 拉取','GitHub 上传'].map((v,i)=>[v,'page','x'+i]),
  ...finals.map(([v,...a])=>['正赛 · '+v,...a]),...quals.map(([v,...a])=>['资格赛 · '+v,...a])]
- if(mode==='dialogs'||mode==='audit'){
+ if(['all','dialogs','audit'].includes(mode)){
   cases.push(['选择阶段','page','choose'],['删除阶段','page','remove'],['版本不一致','page','legacy'],['兼容风险','page','risk'])
  }
  cases.forEach((c,i)=>c.en=englishTitles[i])
@@ -50,20 +50,34 @@ window.setupViews=mode=>{
   for(const [extra,title,en] of [['teamAlert','准备超时','Ready time expired'],['teamOptions','代队伍暂停','Team timeout'],['teamConfirm','确认使用暂停','Confirm timeout']])
    cases.push(Object.assign(['正赛 · '+title,'paused',extra],{en:'Match · '+en}))
  }
+ if(mode==='all'){
+  cases.push(Object.assign(['资格赛 · 勾选补图','ready','missed'],{en:'Qualifiers · Select make-ups'}))
+  cases.push(Object.assign(['正赛 · 4v4 混站','ready','mixed'],{en:'Match · Mixed slots (4v4)'}))
+ }
  // Keep the preview toolbar clickable above the simulated modal layer.
  const style=document.createElement('style')
- style.textContent='#fixtureNav{position:relative;z-index:10002}body:has(dialog[open])::before{content:"";position:fixed;inset:42px 0 0;background:#10282e59;backdrop-filter:blur(3px);z-index:10000}dialog[open]{position:fixed;inset:42px 0 0;margin:auto;max-height:calc(100vh - 58px);overflow:auto;z-index:10001}'
+ style.textContent='#fixtureNav{position:relative;z-index:10002;border-bottom:1px solid var(--line)}#fixtureNav button,#fixtureNav select{min-height:30px;height:30px;padding-block:2px;font-size:12.5px}body:has(dialog[open])::before{content:"";position:fixed;inset:42px 0 0;background:#0b0e1866;backdrop-filter:blur(3px);z-index:10000}dialog[open]{position:fixed;inset:42px 0 0;margin:auto;max-height:calc(100vh - 58px);overflow:auto;z-index:10001}'
  document.head.append(style)
  HTMLDialogElement.prototype.showModal=HTMLDialogElement.prototype.show
  const nav=document.createElement('div')
  nav.id='fixtureNav'
- nav.style.cssText='display:flex;align-items:center;justify-content:center;gap:10px;background:#e2e9ee;padding:4px;flex:none'
- nav.innerHTML='<span style="font-size:12px"></span><button class="small">‹</button><select style="padding:3px 10px;width:280px">'+cases.map(([k],i)=>'<option value="'+i+'">'+(i+1)+' / '+cases.length+'　'+k+'</option>').join('')+'</select><button class="small">›</button><button class="small">中 / EN</button>'
+ nav.style.cssText='display:flex;align-items:center;justify-content:center;gap:8px;background:var(--surface-2);padding:5px 10px;flex:none;flex-wrap:wrap'
+ nav.innerHTML='<span style="font-size:12px;color:var(--muted);font-weight:600"></span><button class="small">‹</button><select style="padding:2px 10px;width:270px">'+cases.map(([k],i)=>'<option value="'+i+'">'+(i+1)+' / '+cases.length+'　'+k+'</option>').join('')+'</select><button class="small">›</button><button class="small">中 / EN</button>'
  document.querySelector('body>section').prepend(nav)
  const btn=nav.querySelectorAll('button')
  btn[0].onclick=()=>displayView(currentIndex-1);btn[1].onclick=()=>displayView(currentIndex+1)
  btn[2].onclick=()=>{zh=!zh;displayView(currentIndex)}
  nav.querySelector('select').onchange=e=>displayView(+e.target.value)
+ const modeButton=document.createElement('button'),sizeButton=document.createElement('button')
+ modeButton.className=sizeButton.className='small'
+ modeButton.onclick=()=>{prefs.appearance=document.documentElement.dataset.theme==='dark'?'light':'dark';applyAppearance()}
+ sizeButton.onclick=()=>{prefs.textSize=({normal:'large',large:'small',small:'normal'})[prefs.textSize||'normal'];applyAppearance()}
+ nav.append(modeButton,sizeButton)
+ window.refreshPreviewControls=()=>{
+  modeButton.textContent=document.documentElement.dataset.theme==='dark'?t('浅色','Light'):t('深色','Dark')
+  sizeButton.textContent='Aa '+({normal:15,large:17,small:14})[prefs.textSize||'normal']
+ }
+ refreshPreviewControls()
  nav.append(Object.assign(document.createElement('small'),{textContent:'Alt + ← / →'}))
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('dialog').open)$('dialog').close();if(e.altKey&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();displayView(currentIndex+(e.key==='ArrowRight'?1:-1))}},true)
 }
@@ -130,13 +144,19 @@ window.displayView=i=>{
  const manual=['manual','map','align','review','close','undo','scan'].includes(extra)
  const absent=q&&(['absent','force','roster'].includes(extra)||phase==='lobby')?2:0
  const slots=names.slice(0,16-absent).map((name,i)=>({name,uid:i+1,slot:i+1,team:q?null:i<8?'red':'blue',ready:i%4!==0,score:phase==='settle'||phase==='playing'&&i<6?810000+i*1200:undefined}))
+ if(extra==='mixed'){
+  slots.splice(8)
+  slots.forEach((v,i)=>{v.team=i<4?'red':'blue';v.ready=true})
+  slots[2].team='blue'
+  slots[5].team='red'
+ }
  const key=extra==='tb'?'TB':'HD1'
  const s={phase,channel,key,manual,closed:extra==='closed',readonly:extra==='readonly',storage:extra==='storage',slots,first:{ban:'red',pick:'blue',protect:'red'},wins:{red:3,blue:2},before:'ready',paused_by:'tech',log:[],step:0,turn:'red',action:extra==='pick'?'pick':['entry','public'].includes(extra)?'protect':'ban',rolls:{red:82,blue:54},scores:{},counts:{},incident:[],queue:[],results:[],protected:[],used:[],lineup:{},room_view:{name:room,status:['playing','starting'].includes(phase)?phase:'',map:'12345',code:key,mods:'NF HD'},deadline:0}
  if(q&&phase!=='lobby')s.results=pool.slice(0,phase==='done'?18:6).map(key=>({key}))
  for(const v of slots){s.lineup[v.name]={...v,display:v.name};if(v.score&&v.uid!==16)s.scores[v.name]=v.score}
  const labels={red:'Northern Lights',blue:'Summer Rain'}
  const logs=[['19:30:01','BanchoBot','Changed beatmap to https://osu.ppy.sh/b/12345'],['19:30:04','Referee','[AutoRef] HD1 | Ready up'],['19:30:06','murorachi','ready'],['19:30:09','Harunari','glhf'],['19:30:12','BanchoBot','All players are ready']]
- state={bo:13,key:'offline-'+viewMode+i,q,s,online:extra!=='offline',demo:false,labels,pool,order:pool.slice(0,-1),passes:1,draft:['banA','banB',...Array(6).fill(['pickA','pickB']).flat()],legal:pool.slice(0,-1),limits:{},capacity:16,missing:names.slice(16-absent),roster:names.map((name,i)=>({name,here:i<16-absent,uid:i+1,key:String(i+1)})),room:'!mp make '+room,logs,refs:['referee'],refname:'Referee',clockNow:100,left:phase==='starting'?5:90,undo:[],scan:{}}
+ state={bo:13,key:'offline-'+viewMode+i,q,s,online:extra!=='offline',demo:false,labels,pool,order:pool.slice(0,-1),passes:1,draft:['banA','banB',...Array(6).fill(['pickA','pickB']).flat()],legal:pool.slice(0,-1),limits:{},minimum:extra==='mixed'?4:8,capacity:16,missing:names.slice(16-absent),roster:names.map((name,i)=>({name,here:i<16-absent,uid:i+1,key:String(i+1)})),room:'!mp make '+room,logs,refs:['referee'],refname:'Referee',clockNow:100,left:phase==='starting'?5:90,undo:[],scan:{}}
  if(extra==='order')s.ref_order=true
  if(extra==='review'){s.log=[['red','ban','NM1'],['blue','ban','NM2'],['blue','pick','HD1']];s.results=[{winner:'red'}]}
  if(extra==='entry'||extra==='protect')state.protectForm={step:0,tokens:[['red',false],['blue',false]],legal:state.legal,ready:extra==='entry',entries:{}}

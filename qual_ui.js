@@ -11,16 +11,17 @@ function qualifierBoard(phase,left,slots){
  const live=s.room_view||{}
  const label=!state.online?t('未连接','Offline'):s.call?t('等待裁判','Referee needed'):s.manual?t('人工接管','Manual'):s.phase=='settle'?t('核对成绩','Verifying scores'):phase
  const time=left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':''
- const head='<div class="qhead"><strong>'+E(title)+'</strong>'+badge(label)+time+'<span>'+n+' / '+total+'　'+E(s.channel||'')+'</span></div>'
+ const head='<div class="qhead"><strong>'+E(title)+'</strong>'+badge(label)+time+'<span class="qprogress"><b>'+n+' / '+total+'</b><span>'+E(s.channel||'')+'</span></span></div>'
  const strip=Array.from({length:order.length},(_,k)=>{
    const i=Math.min(passes-1,Math.floor(current/order.length))*order.length+k
    return '<span class="'+(i===current?'now':i<n?'played':'')+'">'+E(order[k])+'</span>'
  }).join('')
- let body=head.slice(0,-6)+'<div class="qstrip">'+strip+'</div></div>'
+ const qMod=live.code&&['NM','HD','HR','DT','FM','TB'].includes(live.code.slice(0,2).toUpperCase())?'mod-'+live.code.slice(0,2).toUpperCase():''
+ const meta=live.map&&live.code!==title?'<div class="qmeta"><span>'+E(t('房间谱面','Room map'))+'</span><span class="hudPill mapPill '+qMod+'"><strong>'+E(live.code||live.map)+'</strong></span>'+(!live.code&&live.mods&&live.mods!=='—'?'<span>'+E(live.mods)+'</span>':'')+'</div>':''
+ let body='<div class="qcard">'+head+'<div class="qstrip">'+strip+'</div>'+meta+'</div>'
  const blocked=s.error||s.call||live.failure||s.reason||s.block||''
  if(blocked&&!s.closed)body+='<div role="alert" class="qalert">'+E(deskText(blocked))+(s.requests?.length>1?' · '+E(s.requests.slice(1).map(deskText).join(' / ')):'')+'</div>'
  if(s.pm_failure)body+='<div class="qalert">'+E(t('私聊未送达 · ','PM failed · ')+s.pm_failure)+'</div>'
- if(live.map)body+='<div class="qmeta">'+E(t('房间谱面','Room map')+'　'+(live.code||live.map)+' · '+(live.mods||'—')+'　'+(live.status=='playing'?t('比赛中','Playing'):''))+'</div>'
  if(s.closed)return body
  if(s.scanError)body+='<div class="qalert">'+E(deskText(s.scanError))+'</div>'
  if(s.manual&&!s.makeup&&['starting','playing'].includes(live.status)){
@@ -35,17 +36,19 @@ function qualifierBoard(phase,left,slots){
  const rowText=(label,values,cl='')=>values.length?'<div class="qline '+cl+'"><b>'+E(label)+'</b><div>'+values.map(v=>'<span>'+E(v)+'</span>').join('')+'</div></div>':''
  const playing=['playing','settle'].includes(s.phase)||live.status==='playing'||(s.manual&&live.status==='finished')
  const hasScore=v=>v.score!=null||Object.hasOwn(s.scores||{},v.name.trim().replaceAll(' ','_').toLowerCase())
- body+=rowText(t('未到场','Absent'),missing,'away')
- body+=rowText(t('核对身份','Checking'),slots.filter(v=>v.uid==null).map(v=>v.name))
+ let rosterRows=''
+ rosterRows+=rowText(t('未到场','Absent'),missing,'away')
+ rosterRows+=rowText(t('核对身份','Checking'),slots.filter(v=>v.uid==null).map(v=>v.name))
  const known=slots.filter(v=>v.uid!=null)
  if(playing){
-  if(s.phase!=='settle')body+=rowText(t('在场','In room'),known.filter(v=>!hasScore(v)).map(v=>v.name))
-  body+=rowText(t('已完成','Finished'),known.filter(hasScore).map(v=>v.name),'here')
-  if(s.phase==='settle')body+=rowText(t('缺成绩','Missing score'),Object.entries(s.lineup||{}).filter(([k])=>!Object.hasOwn(s.scores||{},k)).map(([k,v])=>v.display||k),'away')
+  if(s.phase!=='settle')rosterRows+=rowText(t('在场','In room'),known.filter(v=>!hasScore(v)).map(v=>v.name))
+  rosterRows+=rowText(t('已完成','Finished'),known.filter(hasScore).map(v=>v.name),'here')
+  if(s.phase==='settle')rosterRows+=rowText(t('缺成绩','Missing score'),Object.entries(s.lineup||{}).filter(([k])=>!Object.hasOwn(s.scores||{},k)).map(([k,v])=>v.display||k),'away')
  }else{
-  body+=rowText(t('未准备','Not ready'),known.filter(v=>!v.ready).map(v=>v.name+(v.missing?' · No Map':'')))
-  body+=rowText(t('已准备','Ready'),known.filter(v=>v.ready).map(v=>v.name),'here')
+  rosterRows+=rowText(t('未准备','Not ready'),known.filter(v=>!v.ready).map(v=>v.name+(v.missing?' · No Map':'')))
+  rosterRows+=rowText(t('已准备','Ready'),known.filter(v=>v.ready).map(v=>v.name),'here')
  }
+ if(rosterRows)body+='<div class="qroster">'+rosterRows+'</div>'
  if(s.queue.length){
   const groups=new Map()
   for(const job of s.queue){if(!groups.has(job.index))groups.set(job.index,[]);groups.get(job.index).push(job.name+(job.later?t(' · 稍后',' · Later'):''))}

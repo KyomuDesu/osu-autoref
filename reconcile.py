@@ -22,7 +22,17 @@ def plan(r,d):
     shadow=copy(r)
     shadow.s=p=deepcopy(s)
     p.update(log=[],used=[],protected=[],results=[],wins=dict(red=0,blue=0),step=0)
-    first=p["first"]
+    first=p["first"]=dict(p.get("first") or {})
+    missing={k for k in ("pick","ban") if first.get(k) not in OTHER}
+    if missing:
+        supplied=d.get("first")
+        check(isinstance(supplied,dict),"请补录先手 / Enter the missing order")
+        for k in missing:
+            check(supplied.get(k) in ("red","blue"),"请选择先手队伍 / Select the first team")
+            first[k]=supplied[k]
+        rule=r.c.get("protect_first","pick")
+        if first.get("protect") not in OTHER:
+            first["protect"]="red" if rule=="private" else first.get(rule,rule)
     check(all(first.get(k) in OTHER for k in ("pick","ban")),"请先确认先手 / Choose order first")
     old={x["key"]:x for x in s["results"]}
     goal=r.c["bo"]//2+1
@@ -39,7 +49,7 @@ def plan(r,d):
         else:
             check(team in OTHER,"请选择队伍 / Select team")
             lead=team if draft[i][-1]=="A" else OTHER[team]
-            if any(a==act for _,a,_ in p["log"]):
+            if act in missing or any(a==act for _,a,_ in p["log"]):
                 check(lead==first[act],"先后顺序冲突 / Order conflict")
             first[act]=lead
         if not key and not winner:
@@ -65,7 +75,7 @@ def plan(r,d):
         p["wins"][winner]+=1
         if p["wins"][winner]>=goal:target=("done",winner)
     check(target,"Incomplete progress")
-    same=(s["step"]==p["step"] and s["log"]==p["log"] and len(s["results"])==len(p["results"]) and s.get("before")==target[0] and
+    same=(not missing and s["step"]==p["step"] and s["log"]==p["log"] and len(s["results"])==len(p["results"]) and s.get("before")==target[0] and
           (target[0]!="ready" or (s["key"]==target[1] and view.get("status") not in ("finished","aborted"))))
     if (s.get("extra_active") or s.get("extra_time")) and not same:
         check(d.get("cancelTime") is True,"进度改变将取消待用暂停，请确认 / Confirm cancellation of pending timeouts")

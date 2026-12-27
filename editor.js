@@ -19,7 +19,30 @@ function navigate(i){
   editingGame=null
   windowData.channel=''
  }
+ if(screen==='edit'&&i>=4&&i<=6&&$('main .rulePane')&&!$('dialog').open){
+  if(i===step)return
+  const old=step,nav=$('.rulesNav'),from=nav.querySelector('.selected').getBoundingClientRect()
+  const pane=$('.rulePane')
+  const next=[rulesPage,timePage,dcPage][i-4]
+  // Only the pane owns handlers registered after the initial render.
+  handlers.length=ruleHandlerBase
+  step=i
+  document.body.dataset.step=i
+  pane.innerHTML=next()
+  nav.querySelectorAll('button').forEach((b,k)=>{
+   b.querySelector('i')?.remove()
+   b.className=k===i-4?'selected':'plain'
+  })
+  $('main').scrollTop=0
+  labelToggles()
+  if(!reduceMotion())slideRules({page:old,selected:from})
+  return
+ }
  step=i;screen='edit';draw()}
+let ruleHandlerBase=0
+function labelToggles(){
+ document.querySelectorAll('.toggle').forEach(el=>el.setAttribute('aria-label',el.closest('.setting').querySelector('strong').textContent))
+}
 const grandFinal=s=>!s.q&&(s.gf||/^(gf|grand finals?)$/i.test(s.name.trim()))
 function setupProfile(){
  initRounds(p)
@@ -94,9 +117,9 @@ function draw(keep=false){
  }
  document.body.dataset.view=screen
  document.body.dataset.step=screen=='edit'?step:''
- let brand='<svg viewBox="0 0 32 32" width="29" height="29"><circle cx="16" cy="16" r="14" stroke="#18b99c" stroke-width="3" fill="none"/><path d="M2 17h8l4-8 5 14 4-9h7" stroke="#087763" stroke-width="3" fill="none"/></svg> AutoRef'
- $('header').innerHTML=screen=='login'?'':row(B(brand,()=>go('home'),'plain wordmark',true)+(screen=='edit'?B(t('赛事库','Library'),()=>go('home'),'plain small'):'')+(screen=='edit'?'<span class="crumb">/</span><b>'+E(p.short||p.name||t('新建赛事','New tournament'))+'</b>':''))+
- row((screen==='live'?B(t('← 返回','← Back'),()=>endedDesk()||state.s?.phase==='done'?leaveDesk():go('home'),'small'):'')+(state.s&&!endedDesk()?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed||screen!=='live'?'':B(state.s.manual?t('恢复自动','Resume auto-ref'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger')):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="white"><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
+ applyAppearance()
+ $('header').innerHTML=screen=='login'?'':row(B(arMark,()=>go('home'),'plain wordmark',true)+(screen==='live'?B(t('← 返回','← Back'),()=>endedDesk()||state.s?.phase==='done'?leaveDesk():go('home'),'plain small'):'')+(screen=='edit'?B(t('赛事库','Library'),()=>go('home'),'plain libraryLink'):'')+(screen=='edit'?'<span class="crumb">/</span><b class="currentName">'+E(p.short||p.name||t('新建赛事','New tournament'))+'</b>':''))+
+ row((state.s&&!endedDesk()?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed||screen!=='live'?'':B(state.s.manual?t('恢复自动','Resume auto-ref'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger'+(state.s.manual?' isManual':''))):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="var(--surface)"><circle cx="9" cy="6" r="2.1"/><circle cx="15" cy="12" r="2.1"/><circle cx="9" cy="18" r="2.1"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
  let html=({login:loginScreen,account:settingsScreen,home:library,edit:edit,live:live}[screen])()
  renderTabs();drawRooms()
  $('main').innerHTML='<article>'+html+'</article>'
@@ -110,7 +133,8 @@ function draw(keep=false){
   $('.access input').addEventListener('input',hint);hint()
   $(db.nick?'.sign':'.access input')?.focus()
  }
- document.querySelectorAll('.toggle').forEach(el=>el.setAttribute('aria-label',el.closest('.setting').querySelector('strong').textContent))
+ ruleHandlerBase=handlers.length
+ labelToggles()
  document.querySelectorAll('.stage-tab .delete').forEach(el=>{el.title=t('删除 ','Remove ')+el.previousElementSibling.textContent;el.setAttribute('aria-label',el.title)})
  if(screen=='edit'&&step==0)$('.identity').oninput=()=>$('#titlePreview').textContent=(p.short||p.name||'ZKC3')+': (Player A) vs (Player B)'
 }
@@ -122,7 +146,7 @@ async function signIn(){
  }finally{b.disabled=false;b.textContent=t('登录','Sign in')}
 }
 function loginScreen(){
- return '<div class="access"><div class="symbol">A</div><h1>AutoRef</h1><form onsubmit="event.preventDefault();run(signIn)">'+
+ return '<div class="access"><div class="symbol">'+arMark+'</div><form onsubmit="event.preventDefault();run(signIn)">'+
  field(auth,'nick',t('游戏名','Username'))+field(auth,'pw',t('IRC 密码','IRC password'),'password')+
  field(auth,'remember',t('在此电脑上记住我','Remember me on this PC'),'check','',()=>{if(!auth.remember)auth.autoLogin=false;draw()})+field(auth,'autoLogin',t('自动登录','Sign in automatically'),'check','',()=>{if(auth.autoLogin)auth.remember=true;draw()})+'<button type="submit" class="primary sign">'+t('登录','Sign in')+'</button></form>'+row(B(t('暂不登录','Skip for now'),()=>{unlocked=true;go(editing?'edit':'home')},'plain small')+B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'plain small'))+'</div>'
 }
@@ -206,6 +230,7 @@ function settingsScreen(){
  (state.s&&!endedDesk()?line(t('当前房间','Active room'),B(t('停止执裁','Stop refereeing'),()=>modal(t('停止执裁？','Stop refereeing?'),t('退出 IRC，保留房间和本地记录。','Leave IRC and keep the room open.'),leaveDesk),'small danger')):'')+
  apiForm(true))+
  group(
+ appearanceRows()+
  line(t('界面语言','Interface language'),B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'small'))+
  line(t('裁判提示音','Referee alerts'),'<div class="audioControl"><input aria-label="'+t('裁判提示音','Referee alerts')+'" type="range" min="0" max="100" value="'+(prefs.volume??50)+'" oninput="previewVolume(this.value)"></div>'))+
  group(updateControls())+
@@ -310,8 +335,8 @@ function stageEditor(){
  let add=()=>{let n=stage(false,'Round '+(p.stages.length+1));p.stages.push(n);changeStage(p.stages.length-1)}
  let out=row(bar+B('＋',add,'small'))+row(B(t('＋ 资格赛','＋ Qualifiers'),()=>{p.stages.unshift(stage(true));changeStage(0)},'plain small')+
  (!p.stages.some(s=>s.name==='Round of 32')?B('Round of 32 → Grand Finals',addElim,'plain small'):'')+
- '','gap')
- out+='<div class="line"></div>'+row(field(g,'name',t('阶段名称','Stage name'))+field(g,'abbr',t('简称（选填）','Short name (optional)'))+(q?'':badge(t('正赛','Match'))+'<div class="grow"></div><b class="bo">BO'+(act.filter(a=>a=='pick').length*2+1)+'</b>'))
+ '','stagePresets')
+ out+='<div class="line"></div>'+row(field(g,'name',t('阶段名称','Stage name'))+field(g,'abbr',t('简称（选填）','Short name (optional)'))+(q?'':badge(t('正赛','Match'))+'<div class="grow"></div><b class="bo">BO'+(act.filter(a=>a=='pick').length*2+1)+'</b>'),'stageMetaRow')
  if(q)return out+line(t('资格赛 FM 图池','Qualifier FM'),'<button role="switch" aria-checked="'+!!g.qualFM+'" class="toggle '+(g.qualFM?'on':'')+'" onclick="handlers['+bind(()=>{if(g.qualFM&&(/\[FM\]/.test(g.pool)||g.lists?.FM?.trim()))return toast(t('请先清空 FM 图池','Clear FM maps first'));g.qualFM=!g.qualFM;if(g.lists)g.lists.FM??='';refresh()})+']()"><span></span></button>')+'<div class="qual-config">'+grid(field(g,'groups',t('房间组','Lobby groups'),'text','A4 = A1–A4　·　C12 = C1–C12')+field(g,'extra',t('加赛房间','Extra lobbies'),'text','EX4 = EX1–EX4')+slim(g,'passes','Runs'),'gap')+'</div>'
 
  return out+row(['protect','ban','pick'].map(k=>chip(k)).join(''),'gap')+
@@ -371,7 +396,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='1.3.4'
+const appVersion='2.0'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{

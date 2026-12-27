@@ -1109,6 +1109,29 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if invalid:return "/".join(sorted(invalid))
         if v.get("ez") and (not self.opt["allow_ez"] or tokens & {"hr","hardrock","hdhr"}):return "EZ"
 
+    def repair_room_mods(self,a):
+        s=self.s
+        key=s.get("key")
+        if (a.get("purpose")!="start" or s["phase"]!="ready" or key not in self.pool
+                or a.get("stale") or a.get("id")!=self.pool[key] or not a.get("mode")
+                or len(a["rows"])!=a.get("count") or not a["rows"]
+                or s.get("room_view",{}).get("status") in ("starting","playing")
+                or any(s.get(k) for k in ("manual","call","closed","closing","readonly",
+                                          "extra_active","break_pending","break_issue","start_sent"))):
+            return False
+        # Only room-level differences are repairable. Never reset individual FM choices.
+        errors=self.differences(a,key)
+        if not errors or not all(e.startswith("Mods · ") for e in errors):return False
+        attempt=(key,s.get("attempt",0))
+        if getattr(self,"mod_repair",None)==attempt:return False
+        self.mod_repair=attempt
+        self.last_check=None
+        s["forced"]=False
+        self.send("!mp mods "+(" ".join(self.mods(key)) or "None"))
+        self.poll_at=max(self.clock()+1.5,self.last_query+3)
+        self.record(["room mods corrected",key,sorted(a.get("mods",())),self.mods(key)])
+        return True
+
     def verify(self,a):
         if not self.q and a.get("stale"):
             self.poll_at=self.clock()+1.5
@@ -1126,6 +1149,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             s["slots"]=[dict(uid=v["uid"],name=v.get("display",n),slot=v.get("slot"),team=v.get("team"),ready=v.get("ready"),missing=v.get("missing",False)) for n,v in a["rows"].items()]
             self.paused_ready_notice(a)
             return
+        if self.repair_room_mods(a):return
         checking=not self.q and s["phase"]=="ready" and a["purpose"]=="start"
         if checking:s.pop("check_error",None)
         self._verify(a)

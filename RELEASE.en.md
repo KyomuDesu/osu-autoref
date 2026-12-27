@@ -1,7 +1,5 @@
-- Fixed early lineup warnings during the ready timer. A valid lineup can still start as soon as everyone is ready.
-- If players are late, the lobby banner shows who is still unready. AutoRef rechecks and starts when everyone is ready. Referees can also recheck or use a team timeout from the banner. The optional automatic rule checks the roster so a player on the wrong colour costs their own team a timeout.
-- The lobby now explains who can type !unpause when everyone is ready. Ending a timeout at the last second no longer blocks the next one.
-- Referees can use !mp settings, !mp listrefs and !unpause without taking over.
-- Joining an existing match starts in manual control and leaves room settings and invitations alone.
-- AutoRef rechecks lineup changes before sending the start command and flags unexpected players' scores during settlement.
-- Qualifier messages now direct players to type !ref in the lobby chat.
+- Redesigned the tournament library, match desk and settings. Choose a light or dark theme, change the text size or pick your own accent colour.
+- The match desk now shows players in their actual lobby slots, with team colours and ready indicators.
+- Open Review progress during a takeover to fill in missing Pick or Ban order. If a map is in progress, reload the results when it ends.
+- Fixed referee recognition when BanchoBot splits the referee list across several messages.
+- If the lobby mods are wrong during the pre-match check, AutoRef now corrects them once and checks again before starting.
