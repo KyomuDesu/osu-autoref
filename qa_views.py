@@ -91,7 +91,12 @@ def show():
             ev("displayView(17);$('.rulesNav button:nth-child(2)').click()")
             wait("!!$('.rulesNav .sliding')")
             print(ev("['timer', $('.time-line select').offsetWidth, $('article').offsetWidth]"),flush=True)
-            ev("displayView(30)")
+            for lang in ('true','false'):
+                ev("zh="+lang+";displayView(17)")
+                positions=[ev("navigate("+str(i)+");Array.from(document.querySelectorAll('.rulesNav button,.ruleFiles'),b=>[b.offsetLeft,b.offsetTop,b.offsetWidth])") for i in (4,5,6,5,4)]
+                assert positions[0] and all(v==positions[0] for v in positions),positions
+                wait("!$('.rulesNav .sliding')")
+            ev("zh=true;displayView(30)")
             wait("$('#delete-name')")
             ev("displayView(33)")
             wait("$('dialog').open && !$('#toast').innerText.trim()")

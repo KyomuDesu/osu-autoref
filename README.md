@@ -1,4 +1,4 @@
-# AutoRef · beta v2.0
+# <img src="./AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.0
 
 **中文** | [English](./README.en.md)
 

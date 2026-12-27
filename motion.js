@@ -10,7 +10,7 @@ function popIn(el){playMotion(el,[{opacity:.18},{opacity:1}],260)}
 function captureView(){
  let data=document.body.dataset
  const pane=$('main .rulePane')
- return {filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:group.querySelector(".picked")?.getBoundingClientRect()})),selected:$('main .rulesNav .selected')?.getBoundingClientRect(),
+ return {filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:markerRect(group.querySelector('.picked'))})),selected:markerRect($('main .rulesNav .selected')),
   toggles:[...document.querySelectorAll('article .toggle')].map(e=>e.classList.contains('on')),
   pieces:[...document.querySelectorAll('.tracklist .placed')].map(e=>({name:e.textContent,rect:e.getBoundingClientRect()})),
   bar:$('.bar div')?.offsetWidth}
@@ -72,6 +72,9 @@ function animateView(before){
 document.addEventListener('toggle',e=>{
  if(e.target.tagName==='DETAILS'&&e.target.open)for(const el of [...e.target.children].slice(1))popIn(el)
 },true)
+function markerRect(tab){
+ return (tab?.querySelector(':scope > i')||tab)?.getBoundingClientRect()
+}
 function slideMarker(tab,from){
  if(!tab||!from)return
  tab.querySelector(':scope > i')?.remove()
@@ -79,14 +82,19 @@ function slideMarker(tab,from){
  const to=tab.getBoundingClientRect(),dx=from.left-to.left
  if(Math.abs(dx)<1||Math.abs(from.top-to.top)>4)return
  const marker=document.createElement('i')
+ marker.className='selectionMarker'
  marker.setAttribute('aria-hidden','true')
  tab.classList.add('sliding')
  tab.append(marker)
  const anim=marker.animate([{transform:'translateX('+dx+'px)',width:from.width+'px'},{transform:'translateX(0)',width:to.width+'px'}],{duration:200,easing:'cubic-bezier(.22,.64,.32,1)'})
- const cleanup=()=>{if(marker.isConnected)marker.remove();tab.classList.remove('sliding')}
+ const cleanup=()=>{if(marker.parentNode===tab)tab.classList.remove('sliding')}
  anim.onfinish=cleanup
  anim.oncancel=cleanup
 }
 function slideRules(before){
  slideMarker($('main .rulesNav .selected'),before.selected)
+ const pane=$('main .rulePane')
+ pane.getAnimations().forEach(a=>a.cancel())
+ const dx=step>Number(before.page)?10:-10
+ pane.animate([{transform:'translateX('+dx+'px)'},{transform:'none'}],{duration:180,easing:softOut})
 }

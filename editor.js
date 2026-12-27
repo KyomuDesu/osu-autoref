@@ -21,7 +21,7 @@ function navigate(i){
  }
  if(screen==='edit'&&i>=4&&i<=6&&$('main .rulePane')&&!$('dialog').open){
   if(i===step)return
-  const old=step,nav=$('.rulesNav'),from=nav.querySelector('.selected').getBoundingClientRect()
+  const old=step,nav=$('.rulesNav'),from=markerRect(nav.querySelector('.selected'))
   const pane=$('.rulePane')
   const next=[rulesPage,timePage,dcPage][i-4]
   // Only the pane owns handlers registered after the initial render.

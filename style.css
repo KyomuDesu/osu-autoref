@@ -355,6 +355,7 @@ input[type=checkbox]{
 
 /* Segmented Control */
 .segments,.rulesNav{
+ isolation:isolate;
  display:inline-flex;
  align-items:center;
  gap:3px;
@@ -371,7 +372,8 @@ input[type=checkbox]{
  background:transparent;
  color:var(--muted);
  font-size:calc(13px + var(--delta));
- font-weight:550;
+ font-weight:600;
+ transition:color .14s ease;
 }
 .segments button:hover:not(:disabled),.rulesNav button:hover:not(:disabled){
  color:var(--ink);
@@ -381,11 +383,10 @@ input[type=checkbox]{
 .rulesNav button.selected,.rulesNav button.selected:hover:not(:disabled){
  background:var(--surface);
  color:var(--tone);
- font-weight:650;
  box-shadow:var(--shadow-sm);
 }
-:is(.segments,.rulesNav) button.sliding{position:relative;isolation:isolate;background:transparent!important;box-shadow:none!important}
-.sliding > i{
+:is(.segments,.rulesNav) button:has(> .selectionMarker){position:relative;background:transparent!important;box-shadow:none!important}
+.selectionMarker{
  position:absolute;
  inset:0;
  background:var(--surface);
@@ -565,10 +566,10 @@ nav.subnav button{
  background:transparent;
  color:var(--muted);
  font-size:calc(14.5px + var(--delta));
- font-weight:550;
+ font-weight:600;
 }
 nav.subnav button:hover{color:var(--ink);background:transparent}
-nav.subnav button.here{color:var(--tone);font-weight:650}
+nav.subnav button.here{color:var(--tone)}
 nav.subnav button::after{
  content:"";
  position:absolute;
@@ -592,6 +593,8 @@ article{
  margin:0 auto;
 }
 body[data-view=account] article{max-width:680px}
+/* Reserve equal gutters on long and short forms, aligned with the fixed navigation. */
+body[data-view=edit] main{scrollbar-gutter:stable both-edges}
 body[data-view=edit] article{max-width:740px}
 body[data-view=edit]:has(nav.subnav:not([hidden])) article{max-width:852px}
 body[data-step="0"] article{max-width:600px}
@@ -2275,9 +2278,11 @@ body[data-view=live] #toast{bottom:66px}
 .notification:is(.room,.warning) span{background:var(--warn-bg);color:var(--warn-ink)}
 
 /* ---------- Animations ---------- */
+@keyframes dock-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
 @keyframes modal-pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
+ #tools:not(:empty),#amend:not(:empty),#manual:not([style*="none"]){animation:dock-in .2s ease-out}
  dialog[open]{animation:modal-pop .24s cubic-bezier(.22,.64,.32,1)}
  dialog[open]::backdrop{animation:fade-in .2s ease-out}
 }
