@@ -238,6 +238,12 @@ def draft_rejection(r,code,options):
         text=f"You can't {action} {code} right now."
     return text+" | "+next(available_maps(r,options)) if options else text
 
+def random_draft(r,team,action,code):
+    name=r.label(team)
+    if r.c.get("lang")=="zh":
+        return f"{name} 的 {action.title()} 时间已到，系统随机选择了 {code}。"
+    return f"{name} ran out of time. Random {action.title()}: {code}."
+
 def draft_transfer(r,previous):
     action=r.s["action"].title()
     before,after=r.label(previous),r.label(r.s["turn"])

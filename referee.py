@@ -158,14 +158,25 @@ class Ref:
                 from messages import draft_rejection
                 self.send(draft_rejection(self,k,[key for key in self.pool if key!="TB" and key not in s["used"]]))
                 return
-            s["log"].append([t, m[1], k])
-            s["used"].append(k)
-            s["step"] += 1
-            if m[1]=="pick": self.send(f"{self.c.get('labels',{}).get(t,t)} · Pick · {k}")
-            if m[1] == "pick":
-                self.select(k)
-            else:
-                self.advance()
+            self.commit_draft(k)
+
+    def commit_draft(self, code, *, random_timeout=False):
+        s = self.s
+        team, action = s["turn"], s["action"]
+        s["log"].append([team, action, code])
+        s["protected" if action == "protect" else "used"].append(code)
+        s["step"] += 1
+        if random_timeout:
+            from messages import random_draft
+            self.send(random_draft(self, team, action, code))
+        elif action == "protect":
+            self.send(self.label(team)+" · Protect · "+code)
+        elif action == "pick":
+            self.send(f"{self.c.get('labels',{}).get(team,team)} · Pick · {code}")
+        if action == "pick":
+            self.select(code)
+        else:
+            self.advance()
 
     def cancel_rolls(self):
         self.pending.clear()

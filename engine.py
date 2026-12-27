@@ -778,14 +778,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 from messages import draft_conflict
                 self.hint(draft_conflict(self,k))
                 return
-            if s["action"]=="protect":
-                s["protected"].append(k)
-                s["log"].append([t,"protect",k])
-                s["step"]+=1
-                self.send(self.label(t)+" · Protect · "+k)
-                self.advance()
-                return
-            msg=s["action"]+" "+k
+            self.commit_draft(k)
+            return
         super().player(nick,msg)
 
     def replay(self,reason):
@@ -946,14 +940,15 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             mode=self.opt[action+"_expire"]
             if mode=="skip" and action!="pick":
                 self.skip()
-            elif mode=="random" and self.legal():
-                k=secrets.choice(self.legal())
-                self.record(["random",s["turn"],self.legal(),k])
-                name=next((n for n in self.names if self.captain(n)==s["turn"]),None)
-                if name:
-                    self.player(name,action+" "+k)
-                else:
+            elif mode=="random" and (options:=self.legal()):
+                if any(s.get(flag) for flag in ("manual","call","closed","readonly","extra_time","break_issue")):return
+                if action=="protect" and self.c.get("protect_first")=="private":return
+                if not any(self.captain(n)==s["turn"] for n in self.names):
                     self.review("Captain unavailable")
+                    return
+                k=secrets.choice(options)
+                self.record(["random",s["turn"],options,k])
+                self.commit_draft(k,random_timeout=True)
             elif mode=="transfer" and not s.get("transferred"):
                 from messages import draft_transfer
                 previous=s["turn"]

@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+from messages import public_text
 
 import test_studio
 from engine import draft_call
@@ -93,3 +95,30 @@ class DraftCalls(unittest.TestCase):
         v.r.player("b", "ban nm3")
         self.assertFalse(v.s["log"])
         self.assertEqual(draft_call("hd10 Pick", "pick")[0], "HD10")
+
+    def test_random_expiry_announced_once_before_advancing(self):
+        for lang in ("zh", "en"):
+            for action in ("pick", "ban", "protect"):
+                with self.subTest(lang=lang, action=action):
+                    v = self.match(action)
+                    v.r.c["lang"] = lang
+                    v.r.opt[action+"_expire"] = "random"
+                    v.s["used"].append("NM1")
+                    with patch("engine.secrets.choice", return_value="NM4") as choose:
+                        v.r.expire()
+                    self.assertNotIn("NM1", choose.call_args.args[0])
+                    self.assertEqual(v.s["log"], [["blue", action, "NM4"]])
+                    lines = [public_text(m,v.r) for m in v.out]
+                    self.assertTrue(lines[0].startswith("[AutoRef] Harunari"))
+                    self.assertIn(action.title(),lines[0])
+                    self.assertIn("随机选择了 NM4" if lang=="zh" else "Random "+action.title()+": NM4",lines[0])
+                    self.assertEqual(sum("NM4" in m and action.title() in m for m in lines),1)
+
+    def test_expiry_without_a_draw_does_not_announce_random_map(self):
+        for mode in ("skip","transfer","ref","random"):
+            v = self.match("ban")
+            v.r.opt["ban_expire"] = mode
+            if mode=="random":
+                v.r.names.clear()
+            v.r.expire()
+            self.assertNotIn("Random",str(v.out))
