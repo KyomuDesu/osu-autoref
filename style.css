@@ -457,17 +457,18 @@ header > .row:first-child{gap:8px;min-width:0}
 header > .row:last-child{gap:8px;flex:none}
 
 header .wordmark{
+ transition:none;
  width:44px;
  height:36px;
  min-height:36px;
  padding:0 2px;
  flex:none;
  margin-right:6px;
- color:var(--accent);
+ color:var(--logo-color,var(--accent));
  background:none;
  border:0;
 }
-header .wordmark:hover{background:none;opacity:.85}
+header .wordmark:hover:not(:disabled){background:none;opacity:.95}
 .wordmark svg,.symbol svg{width:100%;display:block}
 
 header .libraryLink,header .currentName,header .crumb{
@@ -615,8 +616,6 @@ article > footer{
  justify-content:space-between;
  gap:12px;
  margin-top:24px;
- padding-top:16px;
- border-top:1px solid var(--line);
 }
 
 /* ---------- Login Screen ---------- */
@@ -637,7 +636,7 @@ body[data-view=login] main{
 .symbol{
  width:82px;
  margin:0 auto 28px;
- color:var(--accent);
+ color:var(--logo-color,var(--accent));
 }
 .access .field{margin-bottom:16px}
 .access input:not([type=checkbox]){height:42px;font-size:calc(15px + var(--delta))}

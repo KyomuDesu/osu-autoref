@@ -8,16 +8,20 @@ function themeInk(hex,dark){
  const contrast=lum(rgb)>.22?'#1d1320':'#ffffff'
  let ink=rgb.slice()
  while(dark?lum(ink)<.38:lum(ink)>.145)ink=ink.map(n=>Math.round(.93*n+(dark?17.85:0)))
- return {ink:'rgb('+ink.join(',')+')',contrast}
+ // Preserve the selected hue unless it blends into the header or login card.
+ let logo=rgb.slice()
+ while(dark?lum(logo)<.17:lum(logo)>.29)logo=logo.map(n=>Math.round(.93*n+(dark?17.85:0)))
+ return {ink:'rgb('+ink.join(',')+')',contrast,logo:'rgb('+logo.join(',')+')'}
 }
 function applyAppearance(){
  const root=document.documentElement
  const dark=prefs.appearance==='dark'||(prefs.appearance==='system'&&systemDark.matches)
  const accent=/^#[0-9a-f]{6}$/i.test(prefs.accent)?prefs.accent:pinkDefault
- const {ink,contrast}=themeInk(accent.slice(1),dark)
+ const {ink,contrast,logo}=themeInk(accent.slice(1),dark)
  root.dataset.theme=dark?'dark':'light'
  root.dataset.size=prefs.textSize||'normal'
  root.style.setProperty('--accent',accent)
+ root.style.setProperty('--logo-color',accent.toLowerCase()===pinkDefault?pinkDefault:logo)
  root.style.setProperty('--on-accent',contrast)
  root.style.setProperty('--ink-accent',accent===pinkDefault?(dark?'#ff8dc2':'#be2469'):ink)
  window.refreshPreviewControls?.()
