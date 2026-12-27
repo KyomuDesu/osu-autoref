@@ -17,6 +17,29 @@ DEFAULT = dict(roll_seconds=45, protect_seconds=90, protect_expire="skip", remin
                auto_begin=True, fm_quota=False, allow_ez=True, tb_ez="", fm_ez="",
                grace=0, percentage=0, tb_pause=False, ban_seconds=90, tech_seconds=120)
 
+# A map token drives the decision. Action words only veto conflicting intent.
+_DRAFT_MAP = re.compile(r"\b(?:(?:nm|hd|hr|dt|fm)[0-9]+|tb)\b",re.ASCII)
+_DRAFT_INTENT = {
+    "pick": re.compile(r"\b(?:pick(?:ing|ed|s)?|pck)\b|选图|选(?!手|择)",re.ASCII),
+    "ban": re.compile(r"\b(?:ban(?:s|ned|ning)?|b)\b|禁图|禁",re.ASCII),
+    "protect": re.compile(r"\bprot(?:ect(?:s|ed|ing)?)?\b|保图|保护",re.ASCII),
+}
+_DRAFT_CHAT = re.compile(
+    r"[?？]|://|!(?:ref|timeout|unpause|mp)\b|\b(?:no|not|never|don['’]?t|do not|cancel|undo|skip|play|instead|or)\b"
+    r"|别|不要|不选|不禁|不保|撤销|取消|还是|吗|么",re.ASCII)
+
+def draft_call(msg, action):
+    text=re.sub(r"\x03(?:[0-9]{1,2}(?:,[0-9]{1,2})?)?|[\x02\x0f\x16\x1d\x1f]", "", msg).strip().lower()
+    if text.startswith(("!", "/", "[autoref]")) or _DRAFT_CHAT.search(text):return None,"ignore"
+    codes=_DRAFT_MAP.findall(text)
+    if len(codes)!=1 or codes[0]=="tb" or codes[0][2]=="0":return None,"ignore"
+    intents={name for name,pattern in _DRAFT_INTENT.items() if pattern.search(text)}
+    if re.search(r"\bp\b",text,re.ASCII):
+        if action not in ("pick","protect"):return codes[0].upper(),"conflict"
+        intents.add(action)
+    if intents-{action}:return codes[0].upper(),"conflict"
+    return codes[0].upper(),"explicit" if intents else "implicit"
+
 def fm_valid(members,opt):
     hd=hr=False
     modded=0
@@ -614,8 +637,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             t=self.captain(nick)
             if not t and action in ("pick","ban") and self.opt.get("team_"+action):
                 t=next((side for side,ids in self.teams.items() if self.names.get(norm(nick)) in ids),None)
-            if not msg.strip().lower().startswith(action+" "):return
-            code=msg.strip().lower().removeprefix(action+" ").upper()
+            code,intent=draft_call(msg,action)
+            if intent!="explicit":return
             if t!=s["turn"] or code not in self.legal():return
             s["log"].append([t,action,code])
             s["protected" if action=="protect" else "used"].append(code)
@@ -728,23 +751,25 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if p=="draft" and (s.get("extra_time") or s.get("extra_active") or s.get("break_issue")):return
         if p=="draft" and s["action"]=="protect" and self.c.get("protect_first")=="private":return
         if p=="draft" and t==s["turn"]:
-            if re.fullmatch(r"(nm|hd|hr|dt|fm)[1-9][0-9]*",msg):
-                msg=s["action"]+" "+msg
-            if s["action"]=="protect" and msg.startswith("protect ") and msg[8:].upper() in self.legal():
-                k=msg[8:].upper()
+            k,intent=draft_call(msg,s["action"])
+            if not k:return
+            options=self.legal()
+            if k not in options:
+                from messages import draft_rejection
+                self.hint(draft_rejection(self,k,options))
+                return
+            if intent=="conflict":
+                from messages import draft_conflict
+                self.hint(draft_conflict(self,k))
+                return
+            if s["action"]=="protect":
                 s["protected"].append(k)
                 s["log"].append([t,"protect",k])
                 s["step"]+=1
                 self.send(self.label(t)+" · Protect · "+k)
                 self.advance()
                 return
-            m=re.fullmatch(s["action"]+r" ((?:nm|hd|hr|dt|fm)[1-9][0-9]*)",msg)
-            if m:
-                options=self.legal()
-                if m[1].upper() not in options:
-                    from messages import draft_rejection
-                    self.hint(draft_rejection(self,m[1].upper(),options))
-                    return
+            msg=s["action"]+" "+k
         super().player(nick,msg)
 
     def replay(self,reason):

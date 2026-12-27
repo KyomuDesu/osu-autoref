@@ -223,6 +223,13 @@ def bp_intro(r):
         limits.append(text)
     if limits:yield ("每队同 Mod 上限 | " if zh else "Per team and mod | ")+" · ".join(limits)
 
+def draft_conflict(r,code):
+    action=r.s["action"]
+    command=f"{action} {code.lower()}"
+    if r.c.get("lang")=="zh":
+        return f"当前轮到 {action.title()}。如需 {action.title()} {code}，请发送 {command}。"
+    return f"It's your turn to {action}. To {action} {code}, please type {command}."
+
 def draft_rejection(r,code,options):
     action=r.s["action"]
     if r.c.get("lang")=="zh":
