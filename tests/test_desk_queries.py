@@ -26,6 +26,40 @@ class DeskQueries(unittest.TestCase):
         self.now=1000
         self.sent=[]
 
+    def test_manual_before_join_is_passive(self):
+        for qual in (False, True):
+            self.setup_room(qual)
+            self.d.online=False
+            self.d.await_join=True
+            self.d.attach=True
+            self.d.restore=False
+            self.d.link.joined=False
+            self.d.link.requested=self.now-5
+            self.d.link.out.put("!mp start 5")
+            self.d._do("manual",dict(on=True))
+            self.assertTrue(self.s["manual"] and self.d.link.hold)
+            self.pump()
+            self.assertEqual(self.sent,[])
+            self.d.link.joined=True
+            self.d._event("@joined","#mp_123")
+            self.assertTrue(self.s["manual"] and self.d.link.hold)
+            self.assertTrue(self.d.link.manual.empty())
+            self.assertTrue(self.d.link.out.empty())
+            self.d._event("BanchoBot","All players are ready")
+            self.pump()
+            self.assertEqual(self.sent,[])
+            if qual and getattr(self.d,"lease",None):self.d.lease.close()
+
+    def test_manual_stop_needs_no_privileges(self):
+        for qual in (False, True):
+            for flag in ("readonly","closing","storage"):
+                self.setup_room(qual)
+                self.s.update({flag:True,"resume_requested":True})
+                self.d._do("manual",dict(on=True))
+                self.assertTrue(self.s["manual"] and self.d.link.hold)
+                self.assertFalse(self.s.get("resume_requested"))
+                self.assertTrue(self.s[flag])
+
     def pump(self):
         self.now+=1
         self.session.pump(self.sent.append,self.now)

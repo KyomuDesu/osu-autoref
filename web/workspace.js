@@ -15,22 +15,22 @@ function rulesPage(){
   let k=state.policy;c.order=k=='fixed'?'fixed':k=='direct'?'high':'choice';c.roll_policy=['both','choose','ref','paired'].includes(k)?k:'split';c.reverse=k=='reverse';refresh()
  }),'')
  if(p.size>1){
- html+=line(t('允许队员代 Pick','Allow team members to pick'),flag(o,'team_pick'))
- html+=line(t('允许队员代 Ban','Allow team members to ban'),flag(o,'team_ban'))
- html+=line(t('重赛核对原阵容','Require the same lineup for replays'),flag(o,'lock_replay'))
+ html+=line(t('允许队员代 Pick','Members can pick'),flag(o,'team_pick'))
+ html+=line(t('允许队员代 Ban','Members can ban'),flag(o,'team_ban'))
+ html+=line(t('重赛核对原阵容','Keep the same lineup for replays'),flag(o,'lock_replay'))
  }
  html+=line(t('允许 TB Show','Allow TB Show'),flag(o,'allow_tb_show'))
  const access=html
  html=line(t('允许 EZ','Allow EZ'),flag(o,'allow_ez'))
  if(o.allow_ez){
- html+=line(t('TB 启用 EZ 倍率','Use EZ multipliers on TB'),flag(c,'tbWeight'))
- html+=line(t('单图倍率','Per-map multipliers'),flag(c,'perMap'))+line(t('EZ 与 EZHD 共用倍率','Same EZ and EZHD multiplier'),flag(c,'sameEZ'))
+ html+=line(t('TB 启用 EZ 倍率','TB multipliers for EZ'),flag(c,'tbWeight'))
+ html+=line(t('单图倍率','Per-map multipliers'),flag(c,'perMap'))+line(t('EZ 与 EZHD 共用倍率','Same multiplier for EZ and EZHD'),flag(c,'sameEZ'))
  html+=line(t('默认倍率','Default multipliers'),row(slim(p,'ez','EZ','text')+(c.sameEZ?'':slim(c,'ezhd','EZHD','text'))))
  }
  const weights=html;html=''
  let sides={red:t('红方','Red'),blue:t('蓝方','Blue')}
  if(c.order=='fixed')for(let k of ['pick','ban'])html+=line(k=='pick'?t('先选','First Pick'):t('先禁','First Ban'),choice(c,k,sides))
- html+=line(t('保图先手','First Protect'),choice(c,'protect',{pick:t('跟 Pick','Same as Pick'),ban:t('跟 Ban','Same as Ban'),...sides,private:t('裁判录入','Referee entry')}))
+ html+=line(t('保图先手','First Protect'),choice(c,'protect',{pick:t('跟 Pick','Same as Pick'),ban:t('跟 Ban','Same as Ban'),...sides,private:t('裁判录入','Manual')}))
  for(let [k,n,name] of [['pick_limit','nm_limit',t('同 Mod 连续 Pick 上限','Consecutive picks per mod')],['ban_limit','nm_ban',t('同 Mod 累计 Ban 上限','Total bans per mod')]]){
   let v={limit:o[k],except:o[n]===0},act=k==='pick_limit'?'Pick':'Ban'
   html+=line(name,row(field(v,'limit','',{1:t(`最多 1 次（禁止 Double ${act}）`,`Up to 1 (No Double ${act})`),2:t(`最多 2 次（禁止 Triple ${act}）`,`Up to 2 (No Triple ${act})`),3:t('最多 3 次','Up to 3'),0:t('不限','Unlimited')},'',()=>{o[k]=v.limit;if(!v.except)o[n]=v.limit;refresh()})+(o[k]?field(v,'except',t('NM 例外','Exclude NM'),'check','',()=>{o[n]=v.except?0:o[k];refresh()}):'')),k=='pick_limit'?'':'')
@@ -40,11 +40,11 @@ function rulesPage(){
  if(p.stages.some(s=>!s.q)){
   o.fm_min=Math.max(Math.min(p.size,2),Math.min(p.size,o.fm_min||2))
   let quota=p.size<4?badge(['','1 Mod','HD + HR','HD + HR · ≤ 1 NM'][p.size]):choice(o,'fm_min',Object.fromEntries(Array.from({length:p.size-1},(_,i)=>[i+2,(i+2)+' Mod'+(o.ezhd_two?'':' · ≤ '+(p.size-i-2)+' NM')])))
-  html+=line('FreeMod · '+p.size+'v'+p.size,quota,p.size>=4?t('每队至少 1 HD 和 1 HR','At least 1 HD and 1 HR per side'):'')
-  if(p.size>1&&o.allow_ez)html+=line(t('EZHD 计两个 Mod，不代替 HD','EZHD counts twice, not as HD'),flag(o,'ezhd_two'))
+  html+=line('FreeMod · '+p.size+'v'+p.size,quota,p.size>=4?t('每队至少 1 HD 和 1 HR','Each side needs 1 HD and 1 HR'):'')
+  if(p.size>1&&o.allow_ez)html+=line(t('EZHD 计两个 Mod，但不能代替 HD','EZHD counts as two Mods but cannot replace HD'),flag(o,'ezhd_two'))
   if(p.size>1)html+=(o.allow_ez?line(o.ezhd_two?t('EZ 可代替 HD','EZ as HD'):t('EZ / EZHD 可代替 HD','EZ / EZHD as HD'),flag(o,'ez_as_hd')):'')+line(t('HDHR 计入 HR','HDHR as HR'),flag(o,'combo_as_hr'))
  }
- return (!isSaved()?ruleFiles():'')+(p.stages.some(v=>!v.q)?section(t('先手与权限','Order & permissions'),access)+section(t('禁选限制','Draft limits'),draft):'')+section(t('EZ 倍率','EZ multipliers'),weights)+(html?section(p.size===1?t('FM 要求','FM requirements'):t('FM 阵容','FM lineup requirements'),html):'')
+ return (!isSaved()?ruleFiles():'')+(p.stages.some(v=>!v.q)?section(t('先手与权限','Draft rules'),access)+section(t('禁选限制','Draft limits'),draft):'')+section(t('EZ 倍率','EZ multipliers'),weights)+(html?section(p.size===1?t('FM 要求','FM requirements'):t('FM 阵容','FM lineup'),html):'')
 }
 let poolReturn=0
 function poolPage(details){
@@ -61,7 +61,7 @@ function poolPage(details){
     if(key!=='FM'&&!(key==='TB'&&p.common.tbWeight))continue
     g.hdFactors??={}
     const split=p.common.sameEZ===false
-    rows.push(line(id,row(weightField(g.factors,l,split?'EZ':'EZ/EZHD',p.ez)+(split?weightField(g.hdFactors,l,'EZHD',p.common.ezhd||p.ez):'')),l))
+    rows.push(line(id,row(weightField(g.factors,l,split?'EZ':'EZ / EZHD',p.ez)+(split?weightField(g.hdFactors,l,'EZHD',p.common.ezhd||p.ez):'')),l))
    }
   }
   return out+rows.join('')
@@ -97,18 +97,18 @@ function timePage(){
  let out='<div class="timeoutTable"><span></span><span>'+count+'</span><span>'+perMap+'</span><span>'+length+'</span>'+
  '<strong>'+qual+'</strong>'+number('qual_pause_count',qual+' '+count)+'<div class="sharedCap">'+number('per_game',t('两种赛制共用每图次数','Per map, both formats'))+'</div>'+number('qual_pause_seconds',qual+' '+length)+
  '<strong>'+match+'</strong>'+number('pause_count',match+' '+count)+number('pause_seconds',match+' '+length)+'</div>'
- if(p.size>1)out+=line(t('允许队员申请暂停','Allow team members to request a timeout'),flag(o,'team_timeout'))
- out+=line(t('TB 禁用暂停','Disable timeout on TB'),flag(o,'no_tb_timeout'))
- const reminders=line(t('资格赛提醒','Qualifier reminder'),'<span>'+t('每两张常规图提醒一次','Every two regular maps')+'</span>')+line(t('正赛提醒间隔（秒）','Match reminder interval (s)'),slim(o,'reminder'),t('提示 !timeout、!unpause 和 !ref，填 0 关闭。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
+ if(p.size>1)out+=line(t('允许队员申请暂停','Members can call timeouts'),flag(o,'team_timeout'))
+ out+=line(t('TB 禁用暂停','No timeouts on TB'),flag(o,'no_tb_timeout'))
+ const reminders=line(t('资格赛提醒','Qualifier reminder'),'<span>'+t('每两张常规图提醒一次','Every two regular maps')+'</span>')+line(t('正赛提醒间隔（秒）','Reminder interval (s)'),slim(o,'reminder'),t('提醒选手使用 !timeout、!unpause 和 !ref。设为 0 可关闭提醒。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
  return '<div class="timerSections">'+section('Ban / Pick',draft)+section(t('开图准备','Ready up'),ready)+section(t('比赛暂停','Timeouts'),out)+section(t('指令提醒','Reminders'),reminders)+'</div>'
 }
 function dcPage(){
  let o=p.common.opt,selection={mode:!o.auto_abort?'off':o.percentage?(o.abort_seconds?'both':'ratio'):'time'}
  let v=selection.mode
  o.abort_count??=1
- return line(t('掉线时执行 !mp abort','Disconnect · !mp abort'),choice(selection,'mode',{time:t('秒数','Time'),ratio:t('掉血时长占比','% of hit length'),both:t('取较早者','Whichever comes first'),off:t('仅提醒','Notify referee only')},()=>{let k=selection.mode;o.auto_abort=k!='off';o.percentage=['ratio','both'].includes(k)?15:0;o.abort_seconds=k=='ratio'?0:30;refresh()}))+
+ return line(t('掉线时执行 !mp abort','Auto-abort on disconnect'),choice(selection,'mode',{time:t('秒数','Time'),ratio:t('掉血时长占比','% of hit length'),both:t('取较早者','Whichever comes first'),off:t('仅提醒','Notify referee only')},()=>{let k=selection.mode;o.auto_abort=k!='off';o.percentage=['ratio','both'].includes(k)?15:0;o.abort_seconds=k=='ratio'?0:30;refresh()}))+
  (v!='off'?line(t('从开图算起','From map start'),row((v!='ratio'?measured(o,'abort_seconds',t('秒','sec')):'')+(v!='time'?measured(o,'percentage','%'):'')),o.percentage?t('按掉血时间计算需要 OAuth','OAuth required for hit length'):''):'')+
- (v!='off'?line(p.size===1?t('每人每场自动 abort 次数','Auto-aborts per player per match'):t('每队每场自动 abort 次数','Auto-aborts per team per match'),measured(o,'abort_count',t('次','max'))):'')
+ (v!='off'?line(p.size===1?t('每人每场自动 abort 次数','Auto-aborts per player, per match'):t('每队每场自动 abort 次数','Auto-aborts per team, per match'),measured(o,'abort_count',t('次','max'))):'')
 }
 function gameTitle(m){
  if(p.stages.find(v=>v.sid===m.sid)?.q)return 'Lobby '+m.room
@@ -188,7 +188,7 @@ function gamePage(m){
  return out+'<details class="pref"><summary>'+t('个人倍率与已有房号','Player multipliers & existing room')+'</summary>'+F('mult',t('个人倍率 · 例如 Kyomu = 1.1','Player multiplier · e.g. Kyomu = 1.1'),'area')+F('channel',t('已有房号 · 留空新建','Room ID · leave blank to create a room'))+'</details>'
 }
 function numericHint(){
- return t('每行一人。纯数字游戏名写 @970，数字 UID 写 #970。','One per line. Use @970 for a numeric username and #970 for a UID.')
+ return t('每行一人。纯数字游戏名写 @970，数字 UID 写 #970。','One per line. Numeric name: @970. UID: #970.')
 }
 function numericReview(m){
  const parts=(m.rosters[m.room]||'').split(/[,，\r\n]+/).flatMap(line=>{
@@ -284,7 +284,7 @@ for(const event of ['change','input','paste','drop'])document.addEventListener(e
 },true)
 window.addEventListener('blur',()=>{if(pendingEdit)flushEdits().catch(e=>toast(e.message))})
 function weightField(obj,k,mod,base){
- const title=t('自定义','Custom ')+mod
+ const title=t('自定义','Custom')+' '+mod
  const label=v=>(v||t('默认 ','Default ')+base)+' ×'
  const idx=bind(el=>{el.nextElementSibling.textContent=label(el.value)})
  return field(obj,k,title,'decimal',label(obj[k])).replace('(this)"','(this);handlers['+idx+'](this)"')

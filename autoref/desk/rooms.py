@@ -183,7 +183,7 @@ class Session:
                 if elapsed>35:
                     self.fail(x,"未确认入房，请重试原房 "+x.channel)
                     continue
-                if elapsed>=4 and not x.probed:
+                if elapsed>=4 and not x.probed and not x.hold:
                     x.probed=True
                     write("PRIVMSG "+x.channel+" :!mp settings")
                     self.trace(x,"→ settings")
@@ -317,6 +317,7 @@ class Manager:
                         check(self.root.login and desk.link.stop.is_set(),"Disconnect first")
                         check(not any(a["key"]!=key and not a["closed"] and a["channel"]==ch for a in items),"Room already open")
                         desk.link=self.session.attach(*self.root.login,desk.ref.c["room"],ch)
+                        desk.link.hold=bool(desk.ref.s.get("manual"))
                         desk.link.valid=desk._valid
                         desk.restore=desk.await_join=True
                         desk.ref.s.pop("error",None)

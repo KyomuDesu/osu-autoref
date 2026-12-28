@@ -304,6 +304,9 @@ class Desk(QualDesk,Simulation):
             self.online=True
             s.pop("error",None)
             s["channel"]=m
+            if s.get("manual") and self.link.hold:
+                # The operator already took over before JOIN was confirmed.
+                return
             if self.restore or getattr(self,"attach",False):
                 if s["phase"] in ("starting","playing","aborting"): s.update(phase="review",reason="请核对断线期间的比赛进度 / Check progress after reconnect",deadline=0)
                 s["manual"]=False
@@ -601,6 +604,28 @@ class Desk(QualDesk,Simulation):
                 self.note("!",str(e))
                 return dict(ok=False,error=str(e))
 
+    def _take_over(self):
+        # Local stop, independent of the IRC join and of Bancho referee status.
+        r=self.ref
+        s=r.s
+        s.pop("resume_requested",None)
+        self.timer=None
+        if self.link:
+            self.link.hold=True
+            if not s.get("manual"):
+                dropped=self.link.discard_pending()
+                if s["phase"]=="ready" and isinstance(dropped,list) and any(isinstance(m,str) and m.startswith(("!mp map ","!mp mods ")) for m in dropped):
+                    s["reload_map"]=True
+        if s.get("manual"):return
+        if s["phase"]=="aborting" and not getattr(self.link,"abort_sent",False):
+            s.update(phase="playing")
+            s.pop("abort_info",None)
+            s.pop("abort_key",None)
+        if s["phase"]=="starting" and not s.get("start_sent") and not getattr(self.link,"start_sent",False) and s.get("room_view",{}).get("status")!="starting" and not r.preview:
+            s.update(phase="ready",forced=False)
+            r.arm(0)
+        r.manual(True)
+
     def _do(self,op,d):
         if op=="app_update":return self.updater.action(d.get("mode","status"))
         if op=="updates":
@@ -768,6 +793,10 @@ class Desk(QualDesk,Simulation):
         if op in ("state","demo","live","restore"): return self._state()
         r=self.ref
         s=r.s
+        if op=="manual" and not s.get("closed") and d.get("on",not s.get("manual")) is True:
+            self._take_over()
+            self._save()
+            return self._state()
         check(self.online and not s.get("closed"),"Offline")
         check(not s.get("closing"),"等待关房确认 / Waiting for close confirmation")
         if op=="team_timeout":
@@ -1000,25 +1029,11 @@ class Desk(QualDesk,Simulation):
                 check(not s.get("pending_review_change"),"请重新校对 / Verify progress")
                 check(s.get("room_view",{}).get("status") not in ("playing","starting") or s["phase"] in ("playing","starting"),"请等待当前比赛结束 / Wait for the current game")
             if self.link:
-                check(on or self.link.manual.empty(),"请等待指令发出 / Wait for pending commands")
-                self.link.hold=on
-                if on:
-                    dropped=self.link.discard_pending()
-                    if s["phase"]=="ready" and isinstance(dropped,list) and any(isinstance(m,str) and m.startswith(("!mp map ","!mp mods ")) for m in dropped):
-                        s["reload_map"]=True
-            if on:
-                self.timer=None
-                if s["phase"]=="aborting" and not getattr(self.link,"abort_sent",False):
-                    s.update(phase="playing")
-                    s.pop("abort_info",None)
-                    s.pop("abort_key",None)
-                if s["phase"]=="starting" and not s.get("start_sent") and not getattr(self.link,"start_sent",False) and s.get("room_view",{}).get("status")!="starting" and not r.preview:
-                    s.update(phase="ready",forced=False)
-                    r.arm(0)
-            r.manual(on)
+                check(self.link.manual.empty(),"请等待指令发出 / Wait for pending commands")
+                self.link.hold=False
+            r.manual(False)
             if not on and self.link and not s.get("extra_active") and not s.get("extra_time") and not s.get("closed") and s["phase"] in ("ready","lobby") and not r.snapshot:
                 r.inspect("begin" if s["phase"]=="lobby" else "start")
-            if r.q and on and self.link and (s.get("needs_sync") or self.oauth.get("client")):self.start_scan(d.get("auth"))
         elif op=="send":
             m=d["m"]
             s.setdefault("room_view",{}).pop("failure",None)
@@ -1110,7 +1125,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.0",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

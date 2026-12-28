@@ -31,7 +31,29 @@ def show():
         ev('window.demoEnglishNotes='+json.dumps((ROOT/'docs'/'RELEASE.en.md').read_text('utf8')))
         ev((ROOT/'tools'/'qa_views.js').read_text('utf8'))
         ev("setupViews("+json.dumps(mode)+")")
-        if demo:
+        if "--motion" in sys.argv:
+            if "--english" in sys.argv:ev("zh=false")
+            w.show()
+            ev((ROOT/'tools'/'qa_motion.js').read_text('utf8'))
+            for _ in range(240):
+                time.sleep(.55)
+                if ev('window.auditDone'):break
+            print(ev('[auditDone,auditCount,auditJumps,err.slice(-3)]'),flush=True)
+            passed=ev('auditDone&&!auditJumps.length&&!err.length')
+            w.destroy()
+            if not passed:raise AssertionError("Motion audit failed")
+        elif demo:
+            assert ev(r"""(()=>{
+             for(const lang of [true,false]){
+              zh=lang
+              const quota=lang?'A/B | 至少需要 2 个 Mod 位，其中须有 HD/EZ 和 HR/HDHR，请更换 Mod。':'A/B needs 2 Mod · HD/EZ + HR/HDHR. Please change mods.'
+              const msg=deskText(quota)
+              if(!msg.startsWith('A/B')||!msg.includes('HD / EZ')||!msg.includes('HR / HDHR'))return false
+              const dc=deskText('A/B · Kyomu · HD1 · 20s · 掉血时长的前 25%自动 abort 次数已用尽（1/1）。未自动 abort，请裁判决定是否中止本局。')
+              if(!dc.includes('1 / 1')||dc.includes('%自动'))return false
+             }
+             return true
+            })()""")
             # Keep the room language independent from the desktop language.
             ev("zh=false")
             import ast,re
@@ -100,6 +122,37 @@ def show():
             wait("$('#delete-name')")
             ev("displayView(33)")
             wait("$('dialog').open && !$('#toast').innerText.trim()")
+            assert ev("""(()=>{
+             displayView(cases.findIndex(c=>c[0]==='资格赛 · 准备'))
+             const strip=$('.qstrip')
+             state.clockNow+=31
+             update()
+             if(strip!==$('.qstrip')||$('.qhead .clock').textContent!=='0:59')return false
+             state.order=Array.from({length:48},(_,i)=>'NM'+(i+1)).concat(['HD1','HR1','NM49','TB'])
+             state.passes=2
+             state.s.results=Array(54).fill({})
+             state.s.room_view.code='NM3'
+             update()
+             return $('.qstrip').scrollWidth<=$('.qstrip').clientWidth+1 &&
+              $('.qstrip .now').textContent==='NM3' && document.querySelectorAll('.qstrip .played').length===2 &&
+              $('.qstrip .map:last-child') && !$('.qmeta') && document.querySelectorAll('.qstrip .mapSet').length===5
+            })()""")
+            assert ev("""(()=>{
+             displayView(50)
+             const s=state.s,b=$('header .danger')
+             state.online=false
+             s.readonly=true
+             s.manual=false
+             update()
+             if(b.disabled||b.hidden||!b.onclick)return false
+             state.online=true
+             s.manual=true
+             update()
+             if(!b.disabled||b.hidden)return false
+             s.readonly=false
+             update()
+             return !b.disabled&&!b.hidden
+            })()""")
             count=ev("cases.length")
             for lang in [True,False]:
                 ev("zh="+str(lang).lower())
@@ -122,6 +175,9 @@ def show():
                 for i in range(ev("cases.length")):
                     ev("displayView("+str(i)+")")
                     wait("$('dialog').open")
+                    if ev("cases[currentIndex][1]==='review'"):
+                        assert ev("($('dialog').innerText.match(/HD1/g)||[]).length===1")
+                        assert ev("Array.from($('dialog').querySelectorAll('p')).some(p=>p.innerText.includes('12')&&p.innerText.includes(String.fromCharCode(10)))")
                     time.sleep(.055)
                     assert not ev("measureDesk()"),(i,ev("measureDesk()"))
                     if lang=="false":assert not ev("untranslated()"),(i,ev("untranslated()"))
@@ -132,6 +188,12 @@ def show():
         else:
             if "--english" in sys.argv:ev("zh=false")
             ev("displayView(viewMode==='dialogs'?cases.findIndex(c=>c[2]==='"+("dc" if "--english" in sys.argv else "time")+"'):0)")
+            if "--review" in sys.argv:
+                ev("prefs.appearance='dark';applyAppearance();displayView(cases.findIndex(c=>c[2]==='review'))")
+            if "--conflict" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='conflict'))")
+            if "--qualifiers" in sys.argv:ev("displayView(cases.findIndex(c=>c[0]==='资格赛 · 准备'))")
+            if "--rules" in sys.argv:ev("displayView(17)")
+            if "--desk" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='pick'))")
             if "--mixed" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='mixed'))")
             time.sleep(.3)
             print(ev("[cases.length,cases[currentIndex][0],measureDesk(),err]"),flush=True)
@@ -141,4 +203,4 @@ def show():
         w.destroy()
 webview.start(show,gui="edgechromium")
 
-if demo and not passed:sys.exit(1)
+if (demo or "--motion" in sys.argv) and not passed:sys.exit(1)

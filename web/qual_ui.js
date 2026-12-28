@@ -9,16 +9,17 @@ function qualifierBoard(phase,left,slots){
  const title=s.closed?t('房间已关闭','Closed'):s.makeup?t('补图','Make-up')+' · '+qLabel(s.makeup.index):n===total?t('常规图已完成','Pool complete'):qLabel(n)
  const current=s.makeup?s.makeup.index:n
  const live=s.room_view||{}
- const label=!state.online?t('未连接','Offline'):s.call?t('等待裁判','Referee needed'):s.manual?t('人工接管','Manual'):s.phase=='settle'?t('核对成绩','Verifying scores'):phase
+ const label=s.manual?t('人工接管','Manual'):!state.online?t('未连接','Offline'):s.call?t('等待裁判','Referee needed'):s.phase=='settle'?t('核对成绩','Verifying scores'):phase
  const time=left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':''
- const head='<div class="qhead"><strong>'+E(title)+'</strong>'+badge(label)+time+'<span class="qprogress"><b>'+n+' / '+total+'</b><span>'+E(s.channel||'')+'</span></span></div>'
- const strip=Array.from({length:order.length},(_,k)=>{
-   const i=Math.min(passes-1,Math.floor(current/order.length))*order.length+k
-   return '<span class="'+(i===current?'now':i<n?'played':'')+'">'+E(order[k])+'</span>'
- }).join('')
- const qMod=live.code&&['NM','HD','HR','DT','FM','TB'].includes(live.code.slice(0,2).toUpperCase())?'mod-'+live.code.slice(0,2).toUpperCase():''
- const meta=live.map&&live.code!==title?'<div class="qmeta"><span>'+E(t('房间谱面','Room map'))+'</span><span class="hudPill mapPill '+qMod+'"><strong>'+E(live.code||live.map)+'</strong></span>'+(!live.code&&live.mods&&live.mods!=='—'?'<span>'+E(live.mods)+'</span>':'')+'</div>':''
- let body='<div class="qcard">'+head+'<div class="qstrip">'+strip+'</div>'+meta+'</div>'
+ const code=s.closed||current>=total?'':order[current%order.length]
+ const tone=!state.online?'phase-danger':s.closed?'muted':s.call||s.manual||s.phase==='paused'?'phase-warn':s.phase==='playing'?'phase-play':'phase-draft'
+ const head='<div class="qhead"><div class="hudMeta"><span class="hudPill '+tone+'">'+E(label)+'</span></div><strong class="map '+modClass(code)+'">'+E(title)+'</strong><div class="matchTime"><span>'+n+' / '+total+'</span>'+time+'</div></div>'
+ const offset=Math.min(passes-1,Math.floor(current/order.length))*order.length
+ const pending=new Set(s.queue.map(job=>job.index))
+ const strip=mapGroups(order,k=>offset+k===current&&code?'now':pending.has(offset+k)?'pending':offset+k<n?'played':'')
+ const qMod=modClass(live.code)
+ const meta=live.map&&code&&live.code!==code?'<div class="qmeta"><span>'+E(t('房间谱面','Room map'))+'</span><span class="hudPill mapPill '+qMod+'"><strong>'+E(live.code||live.map)+'</strong></span>'+(!live.code&&live.mods&&live.mods!=='—'?'<span>'+E(live.mods)+'</span>':'')+'</div>':''
+ let body='<div class="qcard">'+head+'<div class="qstrip steps mapGroups">'+strip+'</div>'+meta+'</div>'
  const blocked=s.error||s.call||live.failure||s.reason||s.block||''
  if(blocked&&!s.closed)body+='<div role="alert" class="qalert">'+E(deskText(blocked))+(s.requests?.length>1?' · '+E(s.requests.slice(1).map(deskText).join(' / ')):'')+'</div>'
  if(s.pm_failure)body+='<div class="qalert">'+E(t('私聊未送达 · ','PM failed · ')+s.pm_failure)+'</div>'
@@ -66,7 +67,7 @@ function qualifierActions(available,undo){
 
  if(s.manual){
   if(!state.demo&&auth.client&&auth.secret)buttons+=B(t('扫描 MP','Scan MP'),()=>act('rescan',{auth}),'small')
-  if(scan?.state==='ready')buttons+=B(t('核对并采用','Review MP'),()=>modal(t('采用 MP 进度？','Use MP results?'),scan.detail.join('   /   ')+'  · '+scan.pending+t(' 项待补',' pending'),()=>act('apply_scan')),'small primary')
+  if(scan?.state==='ready')buttons+=B(t('核对并采用','Review MP'),()=>modal(t('采用 MP 进度？','Use MP results?'),scan.detail.join(' / ')+'  · '+scan.pending+t(' 项待补',' pending'),()=>act('apply_scan')),'small primary')
   return buttons
  }
  if(s.phase==='done')return ''
@@ -100,7 +101,7 @@ function alertQualifier(){
  ring()
  if(first){
   const d=$('dialog')
-  d.innerHTML='<h2>'+t('需要裁判','Referee needed')+'</h2><p>'+E((s.channel||'')+' · '+(s.key||'')+'　'+deskText(reason))+'</p><footer>'+
+  d.innerHTML='<h2>'+t('需要裁判','Referee needed')+'</h2><p>'+E([s.channel,s.key].filter(Boolean).join(' · '))+'</p><p>'+E(reviewMessage(reason,s.key))+'</p><footer>'+
    B(t('查看现场','View room'),()=>d.close())+
    (state.online&&!s.manual?B(t('人工接管','Take over'),()=>{d.close();return act('manual',{on:true,auth})},'primary'):'')+'</footer>'
   d.showModal()

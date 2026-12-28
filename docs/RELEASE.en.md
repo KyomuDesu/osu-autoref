@@ -1,9 +1,5 @@
-- Send NM4 on its own, or put the action before or after the map code. For example, pick nm4, nm4 pick and prot nm4 all work on the corresponding turn. Use p for Pick or public Protect and b for Ban.
-- AutoRef recognises common typos like pck nm4 and ignores chat such as “how about NM4?” If you type pick nm4 during a Ban turn, AutoRef asks you to resend the call.
-- When a turn expires and AutoRef makes a random Ban, Pick or Protect, the lobby message now names the team that ran out of time and the map drawn.
-- Redesigned the tournament library, match desk and settings. Choose a light or dark theme, change the text size or pick your own accent colour.
-- The match desk now shows players in their actual lobby slots, with team colours and ready indicators.
-- Open Review progress during a takeover to fill in missing Pick or Ban order. If a map is in progress, reload the results when it ends.
-- Fixed referee recognition when BanchoBot splits the referee list across several messages.
-- If the lobby mods are wrong during the pre-match check, AutoRef now corrects them once and checks again before starting.
-- Fixed shifting tabs, flickering selection indicators and duplicate dividers. The logo now adjusts its brightness when the accent colour blends into the background.
+- Matches and qualifiers now use the same mod colours. In qualifiers, the current map is outlined and completed maps are crossed out. Maps awaiting a make-up stay visible.
+- The match view shows players in their actual slots so you can spot incorrect team colours and see who is still getting ready.
+- Progress review and release notes stay in place as data loads. The countdown no longer shifts nearby labels.
+- Updated the layout of rules and dialogs in both languages. Score review alerts now separate the room details, timing and next steps.
+- You can take over while joining a room. AutoRef keeps listening to room events and stops sending automatic commands.

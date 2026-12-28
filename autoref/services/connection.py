@@ -96,7 +96,7 @@ class Link:
                         if self.channel:
                             raise ConnectionError("未能确认入房 "+self.channel+"，请核对裁判权限，再用「接管已建房」")
                         raise ConnectionError("未收到房号。若房间已创建，请用「接管已建房」，不要重复建房。")
-                    if welcomed and not self.joined and now>=due and now-requested>=4:
+                    if welcomed and not self.hold and not self.joined and now>=due and now-requested>=4:
                         for ch in ([self.channel] if self.channel else sorted(seen)):
                             if ch not in probed:
                                 probed.add(ch)

@@ -119,7 +119,7 @@ function draw(keep=false){
  document.body.dataset.step=screen=='edit'?step:''
  applyAppearance()
  $('header').innerHTML=screen=='login'?'':row(B(arMark,()=>go('home'),'plain wordmark',true)+(screen==='live'?B(t('← 返回','← Back'),()=>endedDesk()||state.s?.phase==='done'?leaveDesk():go('home'),'plain small'):'')+(screen=='edit'?B(t('赛事库','Library'),()=>go('home'),'plain libraryLink'):'')+(screen=='edit'?'<span class="crumb">/</span><b class="currentName">'+E(p.short||p.name||t('新建赛事','New tournament'))+'</b>':''))+
- row((state.s&&!endedDesk()?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed||screen!=='live'?'':B(state.s.manual?t('恢复自动','Resume auto-ref'):t('人工接管','Take over'),()=>act('manual',{auth}),'danger'+(state.s.manual?' isManual':''))):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="var(--surface)"><circle cx="9" cy="6" r="2.1"/><circle cx="15" cy="12" r="2.1"/><circle cx="9" cy="18" r="2.1"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
+ row((state.s&&(!endedDesk()||screen==='live'&&!state.s.closed)?(screen=='live'?'':B(t('返回比赛','Match desk'),()=>go('live'),'small'))+(state.s.closed||screen!=='live'?'': '<button class="danger"></button>' ):'')+(screen=='account'?B(t('返回','Back'),goBack,'small'):B('<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><g fill="var(--surface)"><circle cx="9" cy="6" r="2.1"/><circle cx="15" cy="12" r="2.1"/><circle cx="9" cy="18" r="2.1"/></g></svg>'+t('设置','Settings'),()=>{previousPage=screen;go('account')},'plain small',true)))
  let html=({login:loginScreen,account:settingsScreen,home:library,edit:edit,live:live}[screen])()
  renderTabs();drawRooms()
  $('main').innerHTML='<article>'+html+'</article>'
@@ -148,7 +148,7 @@ async function signIn(){
 function loginScreen(){
  return '<div class="access"><div class="symbol">'+arMark+'</div><form onsubmit="event.preventDefault();run(signIn)">'+
  field(auth,'nick',t('游戏名','Username'))+field(auth,'pw',t('IRC 密码','IRC password'),'password')+
- field(auth,'remember',t('在此电脑上记住我','Remember me on this PC'),'check','',()=>{if(!auth.remember)auth.autoLogin=false;draw()})+field(auth,'autoLogin',t('自动登录','Sign in automatically'),'check','',()=>{if(auth.autoLogin)auth.remember=true;draw()})+'<button type="submit" class="primary sign">'+t('登录','Sign in')+'</button></form>'+row(B(t('暂不登录','Skip for now'),()=>{unlocked=true;go(editing?'edit':'home')},'plain small')+B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'plain small'))+'</div>'
+ field(auth,'remember',t('在此电脑上记住我','Remember me on this PC'),'check','',()=>{if(!auth.remember){auth.autoLogin=false;$('.access .check + .check input').checked=false}})+field(auth,'autoLogin',t('自动登录','Sign in automatically'),'check','',()=>{if(auth.autoLogin){auth.remember=true;$('.access .check input').checked=true}})+'<button type="submit" class="primary sign">'+t('登录','Sign in')+'</button></form>'+row(B(t('暂不登录','Skip for now'),()=>{unlocked=true;go(editing?'edit':'home')},'plain small')+B(zh?'English':'中文',()=>{zh=!zh;preference({lang:zh?'zh':'en'});draw()},'plain small'))+'</div>'
 }
 // Some WebView2 documents deny even access to the localStorage property.
 let prefs={},previewTimer
@@ -160,7 +160,7 @@ function startupDialogs(){
  const d=$('dialog')
  if(state.s||d.open)return
  if(!Object.hasOwn(prefs,'autoUpdate')){
-  d.innerHTML='<h2>'+t('自动更新','Automatic updates')+'</h2><p>'+t('更新前会自动备份当前程序和赛事数据。\n仅保留最近一次备份。','We recommend automatic updates. Before installation, AutoRef keeps one backup of your app and tournament data.')+'</p><label class="check"><input type="checkbox" checked>'+t('开启自动更新（推荐）','Enable automatic updates')+'</label><footer><button class="primary">'+t('确认','Confirm')+'</button></footer>'
+  d.innerHTML='<h2>'+t('自动更新','Automatic updates')+'</h2><p>'+t('更新前会自动备份当前程序和赛事数据。\n仅保留最近一次备份。','AutoRef backs up the app and tournament data before each update.\nOnly the latest backup is kept.')+'</p><label class="check"><input type="checkbox" checked>'+t('开启自动更新（推荐）','Enable automatic updates')+'</label><footer><button class="primary">'+t('确认','Confirm')+'</button></footer>'
   d.querySelector('button').onclick=()=>run(async()=>{
    const enabled=d.querySelector('input').checked
    prefs=await api('preferences',{autoUpdate:enabled,...(db.existingData?{}:{notesSeen:appVersion})})
@@ -227,7 +227,7 @@ function settingsScreen(){
  return head('',t('设置','Settings'),'')+'<div class="preferences">'+
  group(
  line(t('裁判账号','Account'),db.account?B(t('退出并忘记密码','Sign out & forget'),async()=>{await api('logout');db.account=db.nick=auth.nick=auth.pw=auth.secret='';unlocked=false;go('login')},'small'):B(t('登录','Sign in'),()=>go('login'),'small'),db.account||t('离线模式','Offline'))+
- (state.s&&!endedDesk()?line(t('当前房间','Active room'),B(t('停止执裁','Stop refereeing'),()=>modal(t('停止执裁？','Stop refereeing?'),t('退出 IRC，保留房间和本地记录。','Leave IRC and keep the room open.'),leaveDesk),'small danger')):'')+
+ (state.s&&(!endedDesk()||screen==='live'&&!state.s.closed)?line(t('当前房间','Active room'),B(t('停止执裁','Stop refereeing'),()=>modal(t('停止执裁？','Stop refereeing?'),t('退出 IRC，保留房间和本地记录。','Leave IRC and keep the room open.'),leaveDesk),'small danger')):'')+
  apiForm(true))+
  group(
  appearanceRows()+
@@ -281,7 +281,7 @@ function overview(){
 function formatPage(grouped=false){
  const roster=line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{p.ts=Math.max(p.size,p.ts);refresh()}))+
  (p.size>1?line(t('队伍人数上限','Team Size'),slim(p,'ts'),'')+
- line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','Everyone'),captains:t('仅队长','Captains only')})):'')+
+ line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','All'),captains:t('仅队长','Captains')})):'')+
  (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team Vs',true:'Head-to-Head'})): '')
  const scoring=
  line(t('计分模式','Scoring'),choice(p,'score',{3:'ScoreV2',0:'Score'}),'osu!standard')+
@@ -337,7 +337,7 @@ function stageEditor(){
  (!p.stages.some(s=>s.name==='Round of 32')?B('Round of 32 → Grand Finals',addElim,'plain small'):'')+
  '','stagePresets')
  out+='<div class="line"></div>'+row(field(g,'name',t('阶段名称','Stage name'))+field(g,'abbr',t('简称（选填）','Short name (optional)'))+(q?'':badge(t('正赛','Match'))+'<div class="grow"></div><b class="bo">BO'+(act.filter(a=>a=='pick').length*2+1)+'</b>'),'stageMetaRow')
- if(q)return out+line(t('资格赛 FM 图池','Qualifier FM'),'<button role="switch" aria-checked="'+!!g.qualFM+'" class="toggle '+(g.qualFM?'on':'')+'" onclick="handlers['+bind(()=>{if(g.qualFM&&(/\[FM\]/.test(g.pool)||g.lists?.FM?.trim()))return toast(t('请先清空 FM 图池','Clear FM maps first'));g.qualFM=!g.qualFM;if(g.lists)g.lists.FM??='';refresh()})+']()"><span></span></button>')+'<div class="qual-config">'+grid(field(g,'groups',t('房间组','Lobby groups'),'text','A4 = A1–A4　·　C12 = C1–C12')+field(g,'extra',t('加赛房间','Extra lobbies'),'text','EX4 = EX1–EX4')+slim(g,'passes','Runs'),'gap')+'</div>'
+ if(q)return out+line(t('资格赛 FM 图池','Qualifier FM'),'<button role="switch" aria-checked="'+!!g.qualFM+'" class="toggle '+(g.qualFM?'on':'')+'" onclick="handlers['+bind(()=>{if(g.qualFM&&(/\[FM\]/.test(g.pool)||g.lists?.FM?.trim()))return toast(t('请先清空 FM 图池','Clear FM maps first'));g.qualFM=!g.qualFM;if(g.lists)g.lists.FM??='';refresh()})+']()"><span></span></button>')+'<div class="qual-config">'+grid(field(g,'groups',t('房间组','Lobby groups'),'text','A4 = A1–A4 · C12 = C1–C12')+field(g,'extra',t('加赛房间','Extra lobbies'),'text','EX4 = EX1–EX4')+slim(g,'passes','Runs'),'gap')+'</div>'
 
  return out+row(['protect','ban','pick'].map(k=>chip(k)).join(''),'gap')+
  '<div class="tracklist" ondragover="dragOver(event)" ondrop="dropAt(event)">'+act.map(chip).join('')+'<b>TB</b></div>'+orders()
@@ -396,7 +396,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='2.0'
+const appVersion='2.1'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{
@@ -405,7 +405,7 @@ function compatible(version){
  box.oncancel=()=>resolve(false)
  box.addEventListener('close',()=>box.oncancel=null,{once:true})
  const show=last=>{
- box.innerHTML='<h2>'+t('版本不一致','Version mismatch')+'</h2><p>AutoRef '+appVersion+' · '+E(version||'legacy')+'</p><p>'+E(last?t('继续同步可能导致设置丢失或判罚错误。\n如选择继续，请自行承担兼容性风险。','Proceed at your own risk. Rules may change or settings may be lost.'):t('一端可能不是最新版。强烈建议双方更新至最新版再同步。','Update both copies of AutoRef before syncing.'))+'</p><footer><button id="declineUpdate">'+(last?t('确认继续','Continue anyway'):t('暂不更新','Skip update'))+'</button><button class="primary" id="goUpdate">'+t('返回并更新','Back to update')+'</button></footer>'
+ box.innerHTML='<h2>'+t('版本不一致','Version mismatch')+'</h2><p>AutoRef '+appVersion+' · '+E(version||'legacy')+'</p><p>'+E(last?t('继续同步可能导致设置丢失或判罚错误。\n如选择继续，请自行承担兼容性风险。','Syncing may change rules or erase settings.\nContinue at your own risk.'):t('请双方都更新到最新版本后再同步。','Update both copies of AutoRef before syncing.'))+'</p><footer><button id="declineUpdate">'+(last?t('确认继续','Continue anyway'):t('暂不更新','Skip update'))+'</button><button class="primary" id="goUpdate">'+t('返回并更新','Back to update')+'</button></footer>'
  $('#declineUpdate').onclick=()=>{if(!last)return show(true);box.close();resolve(true)}
  $('#goUpdate').onclick=back
  }

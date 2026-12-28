@@ -13,7 +13,7 @@ function captureView(){
  return {filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:markerRect(group.querySelector('.picked'))})),selected:markerRect($('main .rulesNav .selected')),
   toggles:[...document.querySelectorAll('article .toggle')].map(e=>e.classList.contains('on')),
   pieces:[...document.querySelectorAll('.tracklist .placed')].map(e=>({name:e.textContent,rect:e.getBoundingClientRect()})),
-  bar:$('.bar div')?.offsetWidth}
+  bar:$('.bar div')?.getBoundingClientRect().width}
 }
 function animateView(before){
  const data=document.body.dataset
@@ -23,7 +23,7 @@ function animateView(before){
  if(screen==='login'){
   if(viewChanged){
    playMotion($('.access .symbol'),[{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],520)
-   playMotion($('.access form'),[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],460,100)
+   $('.access form').classList.add('revealLogin')
    playMotion($('.access > .row'),[{opacity:0},{opacity:1}],360,180)
   }
   return
@@ -34,7 +34,7 @@ function animateView(before){
  }
  if(viewChanged||pageChanged){
   playMotion($('article'),[{opacity:.08},{opacity:1}],before.view==='login'?420:280)
-  if(before.bar)playMotion($('.bar div'),[{width:before.bar+'px'},{width:$('.bar div')?.offsetWidth+'px'}],320)
+  if(before.bar)playMotion($('.bar div'),[{width:before.bar+'px'},{width:$('.bar div')?.getBoundingClientRect().width+'px'}],320)
   return
  }
  if(data.sid===before.sid)document.querySelectorAll('article .segments').forEach((group,i)=>{
@@ -86,7 +86,7 @@ function slideMarker(tab,from){
  marker.setAttribute('aria-hidden','true')
  tab.classList.add('sliding')
  tab.append(marker)
- const anim=marker.animate([{transform:'translateX('+dx+'px)',width:from.width+'px'},{transform:'translateX(0)',width:to.width+'px'}],{duration:200,easing:'cubic-bezier(.22,.64,.32,1)'})
+ const anim=marker.animate([{transform:'translateX('+dx+'px)',width:from.width+'px'},{transform:'translateX(0)',width:marker.getBoundingClientRect().width+'px'}],{duration:200,easing:'cubic-bezier(.22,.64,.32,1)'})
  const cleanup=()=>{if(marker.parentNode===tab)tab.classList.remove('sliding')}
  anim.onfinish=cleanup
  anim.oncancel=cleanup

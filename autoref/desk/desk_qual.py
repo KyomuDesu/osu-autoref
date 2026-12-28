@@ -113,7 +113,7 @@ class QualDesk:
             if self.restore or self.attach:
                 s["needs_sync"]=True
                 s["channel"]=m
-                self.start_scan()
+                if not self.link.hold:self.start_scan()
         if n in ("@depart","@offline"):
             self.cancel_auto()
             self.link.hold=True

@@ -13,7 +13,7 @@ const deskEnglish=new Map([
  ['双方均未到齐，请裁判核实','Both teams are short of players. Check attendance.'],
  ['资格赛有替补或非名单成员，请确认缺席名单','Substitutes or unlisted players are present. Confirm who is absent.'],
  ['全员缺席','No players attended.'],
- ['未收到完整房间信息，请检查 IRC 连接和 MP 记录。','Room check incomplete. Check IRC and MP history.'],
+ ['未收到完整房间信息，请检查 IRC 连接和 MP 记录。','Room details are incomplete.\nCheck the IRC connection and MP history.'],
  ['房间谱面与本局不符，请核对 MP 记录。','Map mismatch. Check MP history.'],
  ['补图图号不匹配','Wrong make-up map.'],
  ['补图成绩冲突','Conflicting make-up scores.'],
@@ -91,17 +91,22 @@ function dcText(text){
    .replace(/^Outside the (.+)\.$/,'已超过$1。').replace('Timing unverified.','无法核实掉线时间。')
    .replace(/first ([\d.]+)s/,'前 $1 秒').replace(/first ([\d.]+)% of hit length/,'掉血时长的前 $1%')
    .replace(' or ',' 或 ').replace(' (whichever comes first)','（取较早者）')
+  reason=reason.replace(/自动 abort 次数已用尽（(\d+)\/(\d+)）。$/,'，自动 abort 次数已用尽（$1 / $2）。')
   return m[1]+reason+'未自动 abort，请裁判决定是否中止本局。'
  }
  reason=reason.replace(/前 ([\d.]+) 秒/,'first $1s').replace(/掉血时长的前 ([\d.]+)%/,'first $1% of hit length')
   .replace(' 或 ',' or ').replace('（取较早者）',' (whichever comes first)')
   .replace(/^已超过(.+)。$/,'Outside the $1.').replace('无法核实掉线时间。','Timing unverified.')
   .replace(/^(.+)自动 abort 次数已用尽（(\d+\/\d+)）。$/,'Auto-abort limit reached ($2, $1).')
+ reason=reason.replace(/^Auto-abort limit reached \((\d+)\/(\d+),/,'Auto-abort limit reached ($1 / $2,')
  return m[1]+reason+' No automatic abort. Please decide whether to abort.'
 }
 function deskText(value){
  if(typeof value!=='string'||!value)return value
  if(value.endsWith('请裁判决定是否中止本局。')||value.endsWith('Please decide whether to abort.'))return dcText(value)
+ // Limit display spacing to generated requirements, leaving team names and chat intact.
+ value=value.replace(/(其中须有 |\d+ Mod · )(HD(?:\/EZ)?)((?: 和 | \+ ))(HR(?:\/HDHR)?)(?=，请更换 Mod。|\. Please change mods\.)/g,
+  part=>part.replaceAll('/',' / '))
  if(zh||!/\p{Script=Han}/u.test(value))return value
  if(deskEnglish.has(value))return deskEnglish.get(value)
  if(value.includes('\n'))return value.split('\n').map(deskText).join('\n')

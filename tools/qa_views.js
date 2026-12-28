@@ -48,7 +48,7 @@ window.setupViews=mode=>{
  }
  if(['all','dialogs','audit'].includes(mode)){
   for(const [extra,title,en] of [['teamAlert','准备超时','Ready time expired'],['teamOptions','代队伍暂停','Team timeout'],['teamConfirm','确认使用暂停','Confirm timeout']])
-   cases.push(Object.assign(['正赛 · '+title,'paused',extra],{en:'Match · '+en}))
+   if(mode!=='dialogs'||extra!=='teamAlert')cases.push(Object.assign(['正赛 · '+title,'paused',extra],{en:'Match · '+en}))
  }
  if(mode==='all'){
   cases.push(Object.assign(['资格赛 · 勾选补图','ready','missed'],{en:'Qualifiers · Select make-ups'}))
@@ -152,11 +152,28 @@ window.displayView=i=>{
  }
  const key=extra==='tb'?'TB':'HD1'
  const s={phase,channel,key,manual,closed:extra==='closed',readonly:extra==='readonly',storage:extra==='storage',slots,first:{ban:'red',pick:'blue',protect:'red'},wins:{red:3,blue:2},before:'ready',paused_by:'tech',log:[],step:0,turn:'red',action:extra==='pick'?'pick':['entry','public'].includes(extra)?'protect':'ban',rolls:{red:82,blue:54},scores:{},counts:{},incident:[],queue:[],results:[],protected:[],used:[],lineup:{},room_view:{name:room,status:['playing','starting'].includes(phase)?phase:'',map:'12345',code:key,mods:'NF HD'},deadline:0}
+ if(q&&phase==='lobby')s.room_view={name:room}
  if(q&&phase!=='lobby')s.results=pool.slice(0,phase==='done'?18:6).map(key=>({key}))
  for(const v of slots){s.lineup[v.name]={...v,display:v.name};if(v.score&&v.uid!==16)s.scores[v.name]=v.score}
  const labels={red:'Northern Lights',blue:'Summer Rain'}
  const logs=[['19:30:01','BanchoBot','Changed beatmap to https://osu.ppy.sh/b/12345'],['19:30:04','Referee','[AutoRef] HD1 | Ready up'],['19:30:06','murorachi','ready'],['19:30:09','Harunari','glhf'],['19:30:12','BanchoBot','All players are ready']]
  state={bo:13,key:'offline-'+viewMode+i,q,s,online:extra!=='offline',demo:false,labels,pool,order:pool.slice(0,-1),passes:1,draft:['banA','banB',...Array(6).fill(['pickA','pickB']).flat()],legal:pool.slice(0,-1),limits:{},minimum:extra==='mixed'?4:8,capacity:16,missing:names.slice(16-absent),roster:names.map((name,i)=>({name,here:i<16-absent,uid:i+1,key:String(i+1)})),room:'!mp make '+room,logs,refs:['referee'],refname:'Referee',clockNow:100,left:phase==='starting'?5:90,undo:[],scan:{}}
+ if(q){
+  if(phase==='lobby')logs.length=0
+  if(phase==='ready')logs.pop()
+  if(['clear','makeup','waive'].includes(extra))logs[1][2]='[AutoRef] NM1 | Ready up'
+  if(['ready','starting'].includes(phase))s.deadline=state.clockNow+state.left
+ }
+ if(!q&&phase==='draft'&&extra!=='entry'&&extra!=='undo'){
+  const action=s.action[0].toUpperCase()+s.action.slice(1)
+  s.deadline=state.clockNow+90
+  logs.splice(0,logs.length,
+   ['19:29:56','Referee','[AutoRef] Northern Lights | 3 - 2 | Summer Rain // BO13'],
+   ['19:29:57','Referee','[AutoRef] '+t('可用图池：','Available maps: ')+state.legal.join(',').toLowerCase()],
+   ['19:29:58','Referee','[AutoRef] '+t('等待 Northern Lights 的 '+action+'…',"Waiting for Northern Lights’ "+action+'…')],
+   ['19:29:59','Referee','!mp timer 90'],
+   ['19:30:00','BanchoBot','Countdown started (1 minute and 30 seconds)'])
+ }
  if(extra==='order')s.ref_order=true
  if(extra==='review'){s.log=[['red','ban','NM1'],['blue','ban','NM2'],['blue','pick','HD1']];s.results=[{winner:'red'}]}
  if(extra==='entry'||extra==='protect')state.protectForm={step:0,tokens:[['red',false],['blue',false]],legal:state.legal,ready:extra==='entry',entries:{}}
@@ -181,7 +198,7 @@ window.displayView=i=>{
  if(extra==='scan')state.scan={state:'ready',count:6,pending:1,detail:['NM2 · Harunari']}
  if(['waive','makeup','clear'].includes(extra)){
   s.results=pool.slice(0,-1).map(key=>({key}));s.queue=[{uid:1,name:names[0],index:0,key:'NM1'},{uid:2,name:names[1],index:0,key:'NM1'},{uid:3,name:names[2],index:9,key:'HR1'}]
-  s.makeup=s.queue[0];s.makeup_stage=extra==='clear'?'clear':'play';s.key='NM1'
+  s.makeup=s.queue[0];s.makeup_stage=extra==='clear'?'clear':'play';s.key='NM1';s.room_view.code='NM1';s.room_view.mods='NF'
   if(extra!=='clear')s.slots=slots.slice(0,2)
   if(extra==='waive')s.call='补图选手未按时准备'
  }
@@ -205,11 +222,22 @@ window.displayView=i=>{
 window.measureDesk=()=>{
  document.getAnimations().forEach(a=>{if(a.effect.getTiming().iterations===1)a.finish()})
  const bad=[]
+ for(const group of document.querySelectorAll('.segments,.rulesNav')){
+  if(!group.offsetWidth)continue
+  const buttons=[...group.querySelectorAll('button')]
+  if(buttons.some(b=>b.offsetTop!==buttons[0].offsetTop||b.scrollWidth>b.clientWidth+1||b.offsetHeight>38))
+   bad.push(['split options',group.innerText])
+ }
  for(const el of document.querySelectorAll('.qstrip,#stats')){
  if(el.scrollWidth>el.clientWidth+1)bad.push(['x',el.className||el.id,el.scrollWidth-el.clientWidth])
  if(innerHeight>780&&el.scrollHeight>el.clientHeight+1)bad.push(['y',el.id,el.scrollHeight-el.clientHeight])
  }
- for(const el of document.querySelectorAll('.qhead .badge'))if(el.offsetHeight>34)bad.push('badge')
+ for(const el of document.querySelectorAll('.qhead .hudPill'))if(el.offsetHeight>34)bad.push('badge')
+ if(document.querySelector('.qstrip')){
+  const maps=[...document.querySelectorAll('.qstrip .map')]
+  if(maps.some((el,i)=>el.textContent!==state.order[i]||!el.classList.contains(modClass(state.order[i])))||maps.length!==state.order.length)bad.push('qualifier pool')
+  if(new Set(maps.map(el=>getComputedStyle(el).color)).size!==new Set(state.order.map(modClass)).size)bad.push('mod colors')
+ }
  const order=[...document.querySelectorAll('.refOrder select,.refOrder button')].map(el=>el.getBoundingClientRect().bottom)
  if(order.length&&Math.max(...order)-Math.min(...order)>1)bad.push(order)
  if($('dialog[open] .teamTimeoutActions')){
