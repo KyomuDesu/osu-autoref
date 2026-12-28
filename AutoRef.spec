@@ -1,7 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('fonts', 'fonts'), ('appearance.js', '.'), ('RELEASE.md', '.'), ('RELEASE.en.md', '.'), ('AutoRef.ico', '.'), ('qual_ui.js', '.'), ('index.html', '.'), ('desk_text.js', '.'), ('ui.js', '.'), ('style.css', '.'), ('editor.js', '.'), ('pool.js', '.'), ('rounds.js', '.'), ('workspace.js', '.'), ('motion.js', '.')]
+datas = [
+    ('assets/fonts', 'assets/fonts'),
+    ('assets/AutoRef.ico', 'assets'),
+    ('web/*.js', 'web'),
+    ('web/index.html', 'web'),
+    ('web/style.css', 'web'),
+    ('docs/RELEASE*.md', 'docs'),
+]
 binaries = []
 hiddenimports = ['clr']
 tmp_ret = collect_all('webview')
@@ -34,7 +41,7 @@ exe = EXE(
     a.datas,
     [],
     name='AutoRef-Beta-v2.0',
-    icon='AutoRef.ico',
+    icon='assets/AutoRef.ico',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

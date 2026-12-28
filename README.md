@@ -1,4 +1,4 @@
-# <img src="./AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.0
+# <img src="./assets/AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.0
 
 **中文** | [English](./README.en.md)
 
@@ -72,3 +72,5 @@ python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
 .\dist\AutoRef-Beta-v2.0.exe --self-test
 ```
+
+比赛逻辑在 [autoref/match](autoref/match)，裁判端在 [autoref/desk](autoref/desk)，界面在 [web](web)。在项目根目录运行 `python studio.py` 启动程序，或用 `python -m tools.qa_views` 离线预览各个页面。

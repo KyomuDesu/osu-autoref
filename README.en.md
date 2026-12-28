@@ -1,4 +1,4 @@
-# <img src="./AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.0
+# <img src="./assets/AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.0
 
 [中文](./README.md) | **English**
 
@@ -72,3 +72,5 @@ python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
 .\dist\AutoRef-Beta-v2.0.exe --self-test
 ```
+
+See [autoref/match](autoref/match) for match rules, [autoref/desk](autoref/desk) for the referee desk and [web](web) for the UI. From the project root, run `python studio.py` to start AutoRef or `python -m tools.qa_views` to preview the screens offline.

@@ -2,19 +2,20 @@ import sys,time,json,threading,re,traceback,uuid
 from pathlib import Path
 from copy import deepcopy
 from datetime import datetime
-from referee import validate,check
-from players import parse_list,invite,norm
-from connection import Link,room_channel,authenticate,Notice
-import breaks
-from schedule import parse_start,ZONES,default_zone
-from guide import build_rooms,title
-from engine import Engine,DEFAULT
-from simulation import Simulation
-import vault,osu_api
-from chat import Badges,http_url
-from room_state import room_title,observe,CLOSED,RoomQuery,START_INVALIDATED
-from messages import translate
-from rollback import checkpoints,choices,undo
+from autoref.match.referee import validate,check
+from autoref.match.players import parse_list,invite,norm
+from autoref.services.connection import Link,room_channel,authenticate,Notice
+from autoref.match import breaks
+from autoref.match.schedule import parse_start,ZONES,default_zone
+from autoref.desk.guide import build_rooms,title
+from autoref.match.engine import Engine,DEFAULT
+from autoref.desk.simulation import Simulation
+from autoref.services import vault
+from autoref.services import osu_api
+from autoref.services.chat import Badges,http_url
+from autoref.desk.room_state import room_title,observe,CLOSED,RoomQuery,START_INVALIDATED
+from autoref.match.messages import translate
+from autoref.desk.rollback import checkpoints,choices,undo
 
 ROOT=Path(__file__).resolve().parent
 BASE=Path(sys.executable).parent if getattr(sys,"frozen",False) else ROOT.parent
@@ -145,14 +146,14 @@ def dump(name,value):
 def read(path):
     return json.loads(path.read_text("utf8"))
 
-from desk_qual import QualDesk,Qualifiers
+from autoref.desk.desk_qual import QualDesk,Qualifiers
 
 class Desk(QualDesk,Simulation):
     def __init__(self):
         DATA.mkdir(exist_ok=True)
         self.lock=threading.RLock()
         self.sync_lock=threading.Lock()
-        from app_update import Updater
+        from autoref.services.app_update import Updater
         self.updater=Updater(DATA)
         self.login=None
         self.link=self.ref=self.pending=None
@@ -198,7 +199,7 @@ class Desk(QualDesk,Simulation):
                 r.pause_ready_valid and r.stop_requested is None and breaks.auto_timer_valid(r,token)))
             return
         if not m.startswith("!mp "):
-            from messages import public_text
+            from autoref.match.messages import public_text
             m=public_text(m,r)
             if not m:return
             if len(m.encode())>440:
@@ -543,7 +544,7 @@ class Desk(QualDesk,Simulation):
         view=s.get("room_view",{})
         roster=r.roster_view()
         names={v["uid"]:v["name"] for v in roster}
-        from reconcile import revision
+        from autoref.desk.reconcile import revision
         token=r.manual_timer if s.get("manual") and hasattr(r,"manual_timer") else breaks.player_timer(r)
         can_stop=breaks.manual_timer_valid(r,token) if s.get("manual") else breaks.auto_timer_valid(r,token)
         return dict(rechecking=bool(r.snapshot or r.deferred=="start"),teamTimeout=r.team_timeout_options(),canUnpause=can_stop and r.stop_requested is None,protectForm=r.protect_form(),finishAlert=r.finish_watch.alert if s["phase"]=="playing" and not s.get("manual") and not s.get("call") else None,abortRequests=r.local_alerts,limits={k:r.opt.get(k) for k in ("ban_limit","pick_limit","nm_limit","nm_ban","protect_group")},clockNow=r.clock(),reviewVersion=revision(r) if not r.q and s.get("manual") else None,draft=r.c.get("draft","").split(),pool=list(r.pool),privateProtect=r.c.get("protect_first")=="private",refs=sorted(self.badges.refs) if hasattr(self,"badges") else [],refname=self.badges.nick if hasattr(self,"badges") else "",scan=getattr(self,"scan",{}),missing=[names.get(uid,str(uid)) for uid in r.presence()] if isinstance(r,Qualifiers) else [],order=list(r.pool) if r.q else [],passes=r.c.get("passes",1),roster=roster,checking=bool(r.force_until),minimum=len(roster) if r.q else r.c["size"],capacity=16,undo=choices(self),game_ref=r.c.get("game_ref"),room_left=max(0,round(view.get("until",0)-r.clock())),s=s,logs=self.logs[-120:],online=self.online,demo=r.preview,room=r.c["room"],labels=r.c["labels"],
@@ -554,7 +555,7 @@ class Desk(QualDesk,Simulation):
             self._do("disconnect",{})
 
     def sync(self,d):
-        from syncdata import exchange
+        from autoref.services.syncdata import exchange
         def load_file(name,default):
             return read(DATA/name) if (DATA/name).exists() else default
         key=d.get("profile")
@@ -604,7 +605,7 @@ class Desk(QualDesk,Simulation):
         if op=="app_update":return self.updater.action(d.get("mode","status"))
         if op=="updates":
             import webbrowser
-            from app_update import VERSION
+            from autoref.services.app_update import VERSION
             suffix="/tag/beta-v"+VERSION if d.get("current") else ""
             return webbrowser.open("https://github.com/KyomuDesu/osu-autoref/releases"+suffix)
         if op=="link":
@@ -810,7 +811,7 @@ class Desk(QualDesk,Simulation):
             for m in cmds:
                 if self.link:self.link.manual.put((None,m,"manual"))
                 else:self.note("↗",m)
-            from messages import fm_notice
+            from autoref.match.messages import fm_notice
             for text in fm_notice(r,code):
                 if self.link:self.link.manual.put((None,text,"manual"))
                 else:self.note("↗",text)
@@ -870,12 +871,12 @@ class Desk(QualDesk,Simulation):
             self._save()
             return self._state()
         if op in ("review_preview","review_apply"):
-            import reconcile
+            from autoref.desk import reconcile
             if op=="review_preview":return reconcile.plan(r,d)[1]
             summary,review=reconcile.plan(r,d)
             posts=[]
             if d.get("publish"):
-                from messages import corrected_action,corrected_winner
+                from autoref.match.messages import corrected_action,corrected_winner
                 for i,(team,action,code) in enumerate(summary["log"]):
                     entry=[team,action,code]
                     if action=="protect" and r.c.get("protect_first")=="private":
@@ -1089,11 +1090,11 @@ class Desk(QualDesk,Simulation):
 
 def page():
     import base64
-    styles = (ROOT/"style.css").read_text("utf8")
+    styles = (ROOT/"web"/"style.css").read_text("utf8")
     for font in ("Inter", "SC"):
-        data = (ROOT/"fonts"/(font+".woff2")).read_bytes()
+        data = (ROOT/"assets"/"fonts"/(font+".woff2")).read_bytes()
         styles = styles.replace("/*"+font+"*/",base64.b64encode(data).decode("ascii"))
-    return (ROOT/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","\n".join((ROOT/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
+    return (ROOT/"web"/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","\n".join((ROOT/"web"/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
 
 if __name__=="__main__":
     import webview
@@ -1103,9 +1104,9 @@ if __name__=="__main__":
         DATA=Path(tempfile.mkdtemp())
         vault.read=lambda:None
     else:
-        from data_store import choose_data
+        from autoref.services.data_store import choose_data
         DATA=choose_data(BASE)
-    from rooms import Manager
+    from autoref.desk.rooms import Manager
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
@@ -1131,7 +1132,7 @@ if __name__=="__main__":
             (DATA.parent/"studio-seven-report.json" if not getattr(sys,"frozen",False) else Path(sys.executable).with_suffix(".smoke.txt")).write_text(json.dumps(report,ensure_ascii=False),"utf8")
             window.destroy()
     if not testing:
-        from app_update import normalize_installed_name,prune_backups
+        from autoref.services.app_update import normalize_installed_name,prune_backups
         desk.root.startup=True
         desk.root.existing_data=any((DATA/name).exists() for name in ("profiles.json","preferences.json"))
         if desk.root.updater.enabled:
@@ -1142,6 +1143,6 @@ if __name__=="__main__":
         try:
             if desk.root._do("preferences",{}).get("autoUpdate") is True:desk.root.updater.action("auto")
         except (ValueError,OSError,AttributeError):pass
-    webview.start(smoke if testing else None,gui="edgechromium",icon=str(ROOT/"AutoRef.ico"))
+    webview.start(smoke if testing else None,gui="edgechromium",icon=str(ROOT/"assets"/"AutoRef.ico"))
     if not testing:
         desk.root.updater.on_exit(any(d.ref and not d.ref.s.get("closed") and d.session=="live" for d in desk.desks.values()))
