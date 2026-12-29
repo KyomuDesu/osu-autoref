@@ -44,6 +44,7 @@ class BetaNine(TestCase):
         self.assertEqual(self.s["log"],[["red","protect",""],["blue","protect","HD1"],["red","ban",""]])
 
     def test_skip_rejected(self):
+        self.r.opt["protect_expire"]="skip"
         self.r.begin()
         self.r.player("a","skip")
         self.assertEqual(self.s["step"],0)

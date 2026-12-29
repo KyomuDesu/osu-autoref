@@ -1105,11 +1105,12 @@ class Desk(QualDesk,Simulation):
 
 def page():
     import base64
+    notes={lang:(ROOT/"docs"/file).read_text("utf8") for lang,file in (("zh","RELEASE.md"),("en","RELEASE.en.md"))}
     styles = (ROOT/"web"/"style.css").read_text("utf8")
     for font in ("Inter", "SC"):
         data = (ROOT/"assets"/"fonts"/(font+".woff2")).read_bytes()
         styles = styles.replace("/*"+font+"*/",base64.b64encode(data).decode("ascii"))
-    return (ROOT/"web"/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","\n".join((ROOT/"web"/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
+    return (ROOT/"web"/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","const releaseText="+json.dumps(notes).replace("<",r"\u003c")+";\n"+"\n".join((ROOT/"web"/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
 
 if __name__=="__main__":
     import webview
@@ -1125,7 +1126,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.1",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

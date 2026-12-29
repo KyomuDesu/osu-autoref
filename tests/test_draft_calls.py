@@ -18,6 +18,54 @@ class DraftCalls(unittest.TestCase):
         v.out.clear()
         return v
 
+    def test_expiry_and_extension(self):
+        for action in ("ban","pick","protect"):
+            v=self.match(action)
+            v.r.expire()
+            self.assertEqual(v.s["phase"],"review")
+            for respond in (True,False):
+                v=self.match(action)
+                v.r.opt.update(per_game=2,pause_seconds=78)
+                v.r.opt[action+"_expire"]="timeout"
+                v.r.expire()
+                self.assertEqual(v.s["counts"],{"blue":1,"blue:0":1})
+                self.assertIn("!mp timer 78",v.out)
+                if respond:
+                    v.r.player("b","NM4")
+                    self.assertEqual(v.s["log"][0],["blue",action,"NM4"])
+                    self.assertNotIn("extra_active",v.s)
+                else:
+                    v.r.expire()
+                    self.assertEqual(v.s["phase"],"review")
+                    self.assertEqual(v.s["counts"]["blue"],1)
+            for counts in ({"blue:0":1},{"blue":2}):
+                v=self.match(action)
+                v.r.opt.update(per_game=1,pause_count=2)
+                v.r.opt[action+"_expire"]="timeout"
+                v.s["counts"]=counts.copy()
+                v.r.expire()
+                self.assertEqual(v.s["counts"],counts)
+                self.assertEqual(v.s["phase"],"review")
+
+    def test_extension_live_receipt(self):
+        for action in ("ban","pick","protect"):
+            v=self.match(action)
+            v.r.live=True
+            v.r.opt[action+"_expire"]="timeout"
+            v.now+=v.r.remaining()
+            v.r.tick()
+            self.assertEqual(v.s["break_pending"][:2],["blue",120])
+            v.s["break_sent"]=True
+            v.r.system("Countdown ends in 2 minutes")
+            v.r.player("a","NM4")
+            self.assertFalse(v.s["log"])
+            v.r.player("b","NM4")
+            self.assertEqual(v.s["log"][0],["blue",action,"NM4"])
+            self.assertIn("!mp aborttimer",v.out)
+            v.r.system("Countdown aborted")
+            self.assertNotIn("break_issue",v.s)
+            self.assertEqual(v.s["counts"]["blue"],1)
+
     def test_calls_in_both_orders(self):
         for action, words in (("pick", ("pick", "p")), ("protect", ("protect", "prot", "p")), ("ban", ("ban", "b"))):
             for word in words:

@@ -10,8 +10,8 @@ from autoref.match.qualifier import Qualifier
 from autoref.match.players import resolve
 from autoref.match.referee import check, Ref, OTHER, norm, side, verb, side as team_name
 
-DEFAULT = dict(roll_seconds=45, protect_seconds=90, protect_expire="skip", reminder=300, per_game=1, personal=False, allow_skip=False, pick_limit=0, nm_limit=0, ban_limit=0, nm_ban=0, global_pick=False,
-               protect_group=False, pick_expire="random", ban_expire="skip", force=False, auto_team_timeout=False,
+DEFAULT = dict(roll_seconds=45, protect_seconds=90, protect_expire="ref", qual_reminder=2, reminder=300, per_game=1, personal=False, allow_skip=False, pick_limit=0, nm_limit=0, ban_limit=0, nm_ban=0, global_pick=False,
+               protect_group=False, pick_expire="ref", ban_expire="ref", force=False, auto_team_timeout=False,
                allow_tb_show=False, pause_count=2, pause_seconds=120, tb_seconds=180, abort_seconds=30,
                auto_abort=False, abort_count=1, settle_seconds=10, rematch_count=1,
                auto_begin=True, fm_quota=False, allow_ez=True, tb_ez="", fm_ez="",
@@ -764,7 +764,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                     nxt=next(k for k in s["deciders"] if k not in s["first"])
                     self.send(order_prompt(self.label(s["deciders"][nxt]),nxt,self.c.get("lang")))
             return
-        if p=="draft" and (s.get("extra_time") or s.get("extra_active") or s.get("break_issue")):return
+        if p=="draft":
+            if s.get("extra_time") or s.get("break_issue") or s.get("break_pending"):return
+            if s.get("extra_active") and not self.in_draft_extension():return
         if p=="draft" and s["action"]=="protect" and self.c.get("protect_first")=="private":return
         if p=="draft" and t==s["turn"]:
             k,intent=draft_call(msg,s["action"])
@@ -778,6 +780,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 from autoref.match.messages import draft_conflict
                 self.hint(draft_conflict(self,k))
                 return
+            if self.in_draft_extension():
+                self.send("!mp aborttimer")
+                for key in ("draft_extension","extra_active","break_end","break_owner"):
+                    s.pop(key,None)
             self.commit_draft(k)
             return
         super().player(nick,msg)
@@ -897,6 +903,30 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if not s.get("check_error") and (diff:=self.differences(a)):
             s["check_error"]=" · ".join(diff)
 
+    def in_draft_extension(self):
+        s=self.s
+        return (s.get("extra_active")==s.get("turn") and s.get("break_owner")=="referee"
+                and s.get("draft_extension")==[s["step"],s["turn"],s["action"]])
+
+    def extend_draft(self):
+        s=self.s
+        team=s["turn"]
+        if team not in ("red","blue") or any(s.get(k) for k in
+                ("manual","call","closed","closing","readonly","break_issue","break_pending","extra_time")):return
+        if s["action"]=="protect" and self.c.get("protect_first")=="private":return
+        mark=[s["step"],team,s["action"]]
+        token=f"{team}:{len(s['results'])}"
+        counts=s["counts"]
+        if (s.get("draft_extension")==mark or counts.get(team,0)>=self.opt["pause_count"]
+                or counts.get(token,0)>=self.opt["per_game"]):
+            self.review("Draft expired")
+            return
+        s["draft_extension"]=mark
+        for key in (team,token):counts[key]=counts.get(key,0)+1
+        s.setdefault("extra_time",[]).append([team,self.opt["pause_seconds"],"referee"])
+        self.record(["team timeout",s["action"],team,s["step"]])
+        breaks.due(self)
+
     def expire(self):
         s=self.s
         p=s["phase"]
@@ -938,7 +968,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 return
             action=s["action"]
             mode=self.opt[action+"_expire"]
-            if mode=="skip" and action!="pick":
+            if mode=="timeout":
+                self.extend_draft()
+            elif mode=="skip" and action!="pick":
                 self.skip()
             elif mode=="random" and (options:=self.legal()):
                 if any(s.get(flag) for flag in ("manual","call","closed","readonly","extra_time","break_issue")):return

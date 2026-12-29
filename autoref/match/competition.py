@@ -105,7 +105,8 @@ class Qualifiers(Groups,Engine):
     def periodic_tip(self):
         s=self.s
         count=len(s["results"])
-        if (not count or count%2 or s.get("tip_at",0)>=count or s["makeup"]
+        interval=self.opt.get("qual_reminder",2)
+        if (not interval or not count or count%interval or s.get("tip_at",0)>=count or s["makeup"]
                 or s.get("manual") or s.get("call") or s["phase"] not in ("ready","starting")
                 or not any(v.get("uid") in self.targets() for v in s.get("slots",[]))):return
         n,seconds=self.opt["pause_count"],self.opt["pause_seconds"]

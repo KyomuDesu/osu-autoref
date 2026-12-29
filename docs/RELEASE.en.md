@@ -1,5 +1,7 @@
-- Matches and qualifiers now use the same mod colours. In qualifiers, the current map is outlined and completed maps are crossed out. Maps awaiting a make-up stay visible.
-- The match view shows players in their actual slots so you can spot incorrect team colours and see who is still getting ready.
-- Progress review and release notes stay in place as data loads. The countdown no longer shifts nearby labels.
-- Updated the layout of rules and dialogs in both languages. Score review alerts now separate the room details, timing and next steps.
-- You can take over while joining a room. AutoRef keeps listening to room events and stops sending automatic commands.
+# AutoRef · beta v2.1.1
+
+- New tournaments enable EZ multipliers on TB and call a referee by default when Ban, Pick or Protect expires.
+- Each action can use a timeout from the team whose turn expired. AutoRef calls a referee if no timeout is available or the team misses the extended deadline.
+- Qualifier reminders default to every two regular maps. Change the interval or set it to 0 to turn them off.
+- Protect order appears only in stages that include Protect.
+- The release notes dialog now fits its contents.

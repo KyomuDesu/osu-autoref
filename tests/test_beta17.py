@@ -270,6 +270,14 @@ class Qualifier17(unittest.TestCase):
         self.assertEqual(self.s["phase"],"starting")
         self.assertFalse(self.pm)
 
+    def test_tip_interval(self):
+        for interval,expected in ((0,0),(1,2),(2,1),(3,0)):
+            self.setUp()
+            self.r.opt["qual_reminder"]=interval
+            self.r.begin()
+            for _ in range(3):self.play([1,2])
+            self.assertEqual(sum("!ref" in m for n,m in self.pm if not n),expected)
+
     def test_tip_and_replay(self):
         self.r.begin()
         self.play([1,2])

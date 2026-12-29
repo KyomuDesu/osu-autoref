@@ -101,7 +101,21 @@ def show():
             wait("!$('dialog').open && prefs.autoUpdate===false && prefs.notesSeen===appVersion")
             ev("displayView(3)")
             wait("!$('dialog .primary').disabled")
-            assert ev("""$('dialog .changeLog').textContent===demoNotes.split(/\\r?\\n/).filter(line=>line.startsWith('- ')).join('\\n')""")
+            assert ev("""Array.from(document.querySelectorAll('dialog .changeLog li'),li=>'- '+li.textContent).join('\\n')===demoNotes.split(/\\r?\\n/).filter(line=>line.startsWith('- ')).join('\\n')""")
+            assert ev("""(()=>{const list=$('.changeLog')
+             return list.clientHeight<=list.lastElementChild.getBoundingClientRect().bottom-list.getBoundingClientRect().top+2
+             &&document.activeElement===$('dialog .primary')})()""")
+            assert ev("""(()=>{const old=p,stageBefore=g
+              try{
+               p=fresh();setupProfile();g=p.stages[0]
+               if(!p.common.tbWeight||p.common.opt.qual_reminder!==2||['ban','pick','protect'].some(k=>p.common.opt[k+'_expire']!=='ref'))return false
+               if(orders().includes('Protect'))return false
+               g.actions.unshift('protect')
+               if(!orders().includes('Protect'))return false
+               g.actions.shift()
+               return !orders().includes('Protect')
+              }finally{p=old;g=stageBefore}
+            })()""")
             ev("displayView(23);$('.mapWeightButton').click()")
             wait("step===10&&j===1")
             ev("$('article footer button').click()")

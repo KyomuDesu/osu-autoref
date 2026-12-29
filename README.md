@@ -1,4 +1,4 @@
-# <img src="./assets/AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.1
+# <img src="./assets/AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.1.1
 
 **中文** | [English](./README.en.md)
 
@@ -6,7 +6,7 @@
 
 AutoRef 是一款运行在 Windows 上的 osu! 自动裁判工具。你可以用自己的 IRC 账号执裁资格赛和正赛。
 
-[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v2.1/AutoRef-Beta-v2.1.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v2.1) · [Kyomu's Desktop 文章](https://kyomu.me/articles/9/)
+[下载 Windows x64 版](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v2.1.1/AutoRef-Beta-v2.1.1.exe) · [版本说明](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v2.1.1) · [Kyomu's Desktop 文章](https://kyomu.me/articles/9/)
 
 目前仍是 beta 阶段，比赛期间请安排裁判值守。
 
@@ -70,7 +70,7 @@ Windows x64 · Python 3.12，推荐使用独立虚拟环境。
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v2.1.exe --self-test
+.\dist\AutoRef-Beta-v2.1.1.exe --self-test
 ```
 
 比赛逻辑在 [autoref/match](autoref/match)，裁判端在 [autoref/desk](autoref/desk)，界面在 [web](web)。在项目根目录运行 `python studio.py` 启动程序，或用 `python -m tools.qa_views` 离线预览各个页面。

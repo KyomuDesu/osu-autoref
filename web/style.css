@@ -2066,7 +2066,11 @@ dialog > .syncOption:nth-child(2){padding-top:0}
 dialog > .check.purge:has(+ footer){margin-bottom:0}
 
 dialog:has(.changeLog){width:min(560px,90vw)}
-.changeLog{text-wrap:balance;line-break:strict;height:min(52vh,440px);scrollbar-gutter:stable;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+dialog:has(.changeLog):focus{outline:none}
+.changeLog{margin:16px 0 0;padding:0 6px 0 20px;max-height:min(52vh,440px);overflow:auto;line-height:1.65;line-break:strict;overflow-wrap:break-word}
+.changeLog li{text-wrap:pretty;padding-left:3px}
+.changeLog li+li{margin-top:10px}
+.changeLog li::marker{color:var(--accent)}
 
 dialog.repoDialog{width:min(460px,90vw)}
 .repoLabel{color:var(--tone);font-weight:700;font-size:calc(12.5px + var(--delta));letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px}

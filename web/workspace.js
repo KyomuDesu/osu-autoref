@@ -3,7 +3,7 @@ function stageTabs(){
 }
 function orders(){
  let c=p.common
- return '<div class="order-row">'+(c.protect==='private'?['Ban']:['Ban','Protect']).map((name,i)=>row('<strong>'+name+'</strong>'+choice(c,i?'protectPattern':'pattern',opts('ABAB','ABBA')))).join('')+'</div>'
+ return '<div class="order-row">'+(c.protect==='private'||!g.actions.includes('protect')?['Ban']:['Ban','Protect']).map((name,i)=>row('<strong>'+name+'</strong>'+choice(c,i?'protectPattern':'pattern',opts('ABAB','ABBA')))).join('')+'</div>'
 }
 const section=(title,body)=>'<section class="ruleBlock"><h3>'+E(title)+'</h3><div>'+body+'</div></section>'
 function rulesPage(){
@@ -81,7 +81,7 @@ function measured(obj,key,unit){
 }
 function timePage(){
  let c=p.common,o=c.opt
- let exp={random:t('自动随机抽取可用图','Choose a random eligible map'),transfer:t('移交对方，再超时找裁判','Pass the turn once, then call a referee'),ref:t('呼叫裁判','Call a referee')}
+ let exp={timeout:t('自动使用超时方的暂停','Use the acting team’s timeout'),random:t('自动随机抽取可用图','Choose a random eligible map'),transfer:t('移交对方，再超时找裁判','Pass the turn once, then call a referee'),ref:t('呼叫裁判','Call a referee')}
  let draft='<div class="time-line labels"><span></span><span>'+t('时限（秒）','Limit (s)')+'</span><span>'+t('超时后','On expiry')+'</span></div>'
  for(let k of ['ban','pick','protect'])draft+='<div class="time-line"><strong>'+k[0].toUpperCase()+k.slice(1)+'</strong>'+(k=='pick'?slim(c,'draft'):slim(o,k+'_seconds'))+field(o,k+'_expire','',k=='pick'?exp:{skip:t('放弃本次机会','Skip this turn'),...exp})+'</div>'
  let ready=line(t('准备时间（秒）','Ready time (s)'),row(slim(c,'ready',t('普通图','Regular'))+slim(o,'tb_seconds','TB')))
@@ -99,7 +99,7 @@ function timePage(){
  '<strong>'+match+'</strong>'+number('pause_count',match+' '+count)+number('pause_seconds',match+' '+length)+'</div>'
  if(p.size>1)out+=line(t('允许队员申请暂停','Members can call timeouts'),flag(o,'team_timeout'))
  out+=line(t('TB 禁用暂停','No timeouts on TB'),flag(o,'no_tb_timeout'))
- const reminders=line(t('资格赛提醒','Qualifier reminder'),'<span>'+t('每两张常规图提醒一次','Every two regular maps')+'</span>')+line(t('正赛提醒间隔（秒）','Reminder interval (s)'),slim(o,'reminder'),t('提醒选手使用 !timeout、!unpause 和 !ref。设为 0 可关闭提醒。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
+ const reminders=line(t('资格赛提醒间隔（张）','Qualifier interval (maps)'),slim(o,'qual_reminder'),t('只计常规图，设为 0 可关闭提醒。','Regular maps only. Set to 0 to disable.'))+line(t('正赛提醒间隔（秒）','Reminder interval (s)'),slim(o,'reminder'),t('提醒选手使用 !timeout、!unpause 和 !ref。设为 0 可关闭提醒。','Remind players about !timeout, !unpause and !ref. Set 0 to disable.'))
  return '<div class="timerSections">'+section('Ban / Pick',draft)+section(t('开图准备','Ready up'),ready)+section(t('比赛暂停','Timeouts'),out)+section(t('指令提醒','Reminders'),reminders)+'</div>'
 }
 function dcPage(){

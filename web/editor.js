@@ -56,7 +56,7 @@ function setupProfile(){
    o.qual_pause_count=1
    o.qual_pause_seconds=120
   }
-  p.common={opt:o,ready:base.ready,draft:base.draft,order:base.order,reverse:base.reverse,protect:base.protect,pick:base.pick,ban:base.ban,roll_policy:'split',pattern:base.pattern||'ABBA',protectPattern:base.pattern||'ABBA'}
+  p.common={tbWeight:!p.version&&!db.profiles.some(v=>v.id===p.id),opt:o,ready:base.ready,draft:base.draft,order:base.order,reverse:base.reverse,protect:base.protect,pick:base.pick,ban:base.ban,roll_policy:'split',pattern:base.pattern||'ABBA',protectPattern:base.pattern||'ABBA'}
  }
  if(!p.games){
   p.games=[]
@@ -66,6 +66,7 @@ function setupProfile(){
   }
  }
 
+ p.common.opt.qual_reminder??=2
  p.common.opt.auto_team_timeout??=false
  p.common.opt.qual_pause_count??=p.common.opt.pause_count??1
  p.common.opt.qual_pause_seconds??=p.common.opt.pause_seconds??120
@@ -183,15 +184,17 @@ function releaseBody(text){
 function showReleaseNotes(){
  const d=$('dialog')
  if(d.open)return
- d.innerHTML='<h2>'+t('更新日志','Release notes')+' · v'+appVersion+'</h2><p class="changeLog">'+t('正在读取…','Loading…')+'</p><footer><button class="plain">GitHub ↗</button><button class="primary" disabled>'+t('关闭','Close')+'</button></footer>'
- const body=d.querySelector('.changeLog'),done=d.querySelector('.primary')
+ d.innerHTML='<h2>'+t('更新日志','Release notes')+' · v'+appVersion+'</h2><ul class="changeLog"></ul><footer><button class="plain">GitHub ↗</button><button class="primary" autofocus>'+t('关闭','Close')+'</button></footer>'
+ const body=d.querySelector('.changeLog')
+ for(const line of releaseBody(zh?releaseText.zh:releaseText.en).split(/\r?\n/)){
+  if(!line.trim())continue
+  const item=document.createElement('li')
+  item.textContent=line.trim().replace(/^[-*] +/,'')
+  body.append(item)
+ }
  d.querySelector('.plain').onclick=()=>api('updates',{current:true})
+ d.querySelector('.primary').onclick=()=>run(async()=>{prefs=await api('preferences',{notesSeen:appVersion});d.close()})
  d.showModal()
- done.onclick=()=>run(async()=>{prefs=await api('preferences',{notesSeen:appVersion});d.close()})
- api('release_notes',{lang:zh?'zh':'en'}).then(text=>{
-  body.textContent=releaseBody(text)
-  done.disabled=false
- }).catch(()=>{body.textContent=t('暂时无法读取更新日志，请在 GitHub 查看。','Release notes unavailable. Open GitHub to read them.');done.disabled=false;done.onclick=()=>d.close()})
 }
 async function refreshUpdate(mode='status'){
  clearTimeout(updateTimer)
@@ -396,7 +399,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='2.1'
+const appVersion='2.1.1'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{
