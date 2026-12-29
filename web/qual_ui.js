@@ -19,21 +19,23 @@ function qualifierBoard(phase,left,slots){
  const strip=mapGroups(order,k=>offset+k===current&&code?'now':pending.has(offset+k)?'pending':offset+k<n?'played':'')
  const qMod=modClass(live.code)
  const meta=live.map&&code&&live.code!==code?'<div class="qmeta"><span>'+E(t('房间谱面','Room map'))+'</span><span class="hudPill mapPill '+qMod+'"><strong>'+E(live.code||live.map)+'</strong></span>'+(!live.code&&live.mods&&live.mods!=='—'?'<span>'+E(live.mods)+'</span>':'')+'</div>':''
- let body='<div class="qcard">'+head+'<div class="qstrip steps mapGroups">'+strip+'</div>'+meta+'</div>'
+ const top='<div class="qcard">'+head+'<div class="qstrip steps mapGroups">'+strip+'</div>'+meta+'</div>'
+ let messages=''
  const blocked=s.error||s.call||live.failure||s.reason||s.block||''
- if(blocked&&!s.closed)body+='<div role="alert" class="qalert">'+E(deskText(blocked))+(s.requests?.length>1?' · '+E(s.requests.slice(1).map(deskText).join(' / ')):'')+'</div>'
- if(s.pm_failure)body+='<div class="qalert">'+E(t('私聊未送达 · ','PM failed · ')+s.pm_failure)+'</div>'
- if(s.closed)return body
- if(s.scanError)body+='<div class="qalert">'+E(deskText(s.scanError))+'</div>'
+ if(blocked&&!s.closed)messages+='<div role="alert" class="qalert">'+E(deskText(blocked))+(s.requests?.length>1?' · '+E(s.requests.slice(1).map(deskText).join(' / ')):'')+'</div>'
+ if(s.pm_failure)messages+='<div class="qalert">'+E(t('私聊未送达 · ','PM failed · ')+s.pm_failure)+'</div>'
+ if(s.closed)return {top,messages,bottom:''}
+ if(s.scanError)messages+='<div class="qalert">'+E(deskText(s.scanError))+'</div>'
  if(s.manual&&!s.makeup&&['starting','playing'].includes(live.status)){
-  body+=note(t('本局进行中，结束后可校准进度。','Progress can be adjusted after this map finishes.'))
+  messages+=note(t('本局进行中，结束后可校准进度。','Progress can be adjusted after this map finishes.'))
  }else if(s.manual&&!state.demo&&!s.makeup&&!(auth.client&&auth.secret)){
-  body+=note(t('未配置 OAuth，无法扫描 MP。可直接点「校准进度」。','MP scans need OAuth. Use Sync progress without OAuth.'))
+  messages+=note(t('未配置 OAuth，无法扫描 MP。可直接点「校准进度」。','MP scans need OAuth. Use Sync progress without OAuth.'))
  }else if(s.needs_sync||s.manual&&state.scan?.state){
   const scan=state.scan||{}
   const info=scan.state==='busy'?t('正在读取 MP 历史…','Reading MP history…'):scan.state==='ready'?t('MP 已完成 '+scan.count+' 张，待补 '+scan.pending+' 项','MP · '+scan.count+' completed · '+scan.pending+' pending'):deskText(scan.error)||t('请核对断线期间的进度','Check room progress')
-  body+='<div class="qalert">'+E(info)+'</div>'
+  messages+='<div class="qalert">'+E(info)+'</div>'
  }
+ let bottom=''
  const rowText=(label,values,cl='')=>values.length?'<div class="qline '+cl+'"><b>'+E(label)+'</b><div>'+values.map(v=>'<span>'+E(v)+'</span>').join('')+'</div></div>':''
  const playing=['playing','settle'].includes(s.phase)||live.status==='playing'||(s.manual&&live.status==='finished')
  const hasScore=v=>v.score!=null||Object.hasOwn(s.scores||{},v.name.trim().replaceAll(' ','_').toLowerCase())
@@ -49,13 +51,13 @@ function qualifierBoard(phase,left,slots){
   rosterRows+=rowText(t('未准备','Not ready'),known.filter(v=>!v.ready).map(v=>v.name+(v.missing?' · No Map':'')))
   rosterRows+=rowText(t('已准备','Ready'),known.filter(v=>v.ready).map(v=>v.name),'here')
  }
- if(rosterRows)body+='<div class="qroster">'+rosterRows+'</div>'
+ if(rosterRows)bottom+='<div class="qroster">'+rosterRows+'</div>'
  if(s.queue.length){
   const groups=new Map()
   for(const job of s.queue){if(!groups.has(job.index))groups.set(job.index,[]);groups.get(job.index).push(job.name+(job.later?t(' · 稍后',' · Later'):''))}
-  body+='<div class="qjobs"><strong>'+t('补图安排','Make-ups')+'</strong>'+Array.from(groups,([i,names])=>rowText(qLabel(i),names)).join('')+'</div>'
+  bottom+='<div class="qjobs"><strong>'+t('补图安排','Make-ups')+'</strong>'+Array.from(groups,([i,names])=>rowText(qLabel(i),names)).join('')+'</div>'
  }
- return body
+ return {top,messages,bottom}
 }
 function qualifierActions(available,undo){
  const {s,scan}=state

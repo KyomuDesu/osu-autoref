@@ -323,7 +323,7 @@ function roomQueries(){
   B('!mp settings',()=>act('send',{m:'!mp settings'}),'small')+
   B('!unpause',()=>act('send',{m:'!unpause'}),'small primary endTimeout')+'</div>'
 }
-function live(){return '<div class="between">'+row('<span id="connBadge" class="connBadge'+(state.demo?' demo':!state.online?' offline':'')+'">'+E(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'</span><b id="roomname">'+E(state.room.slice(9))+'</b><span id="roomNumber"></span>')+'<div class="chatbar"><div id="amend"></div>'+roomQueries()+B('!mp close',()=>modal(t('关闭房间？','Close room?'),state.s.channel,()=>act('close')),'small danger closeMatch')+'<button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div></div><button id="rejoin" hidden class="primary" onclick="run(()=>act(\'rejoin\'))">'+t('重试原房','Rejoin room')+'</button><div id="timeoutQueue" hidden></div><div id="checkIssue" role="alert" hidden></div><div id="stats"></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+'</div><div class="logs" role="log" aria-live="off"></div>'}
+function live(){return '<div class="between">'+row('<span id="connBadge" class="connBadge'+(state.demo?' demo':!state.online?' offline':'')+'">'+E(state.demo?t('离线演练','Rehearsal'):'Bancho IRC')+'</span><b id="roomname">'+E(state.room.slice(9))+'</b><span id="roomNumber"></span>')+'<div class="chatbar"><div id="amend"></div>'+roomQueries()+B('!mp close',()=>modal(t('关闭房间？','Close room?'),state.s.channel,()=>act('close')),'small danger closeMatch')+'<button class="plain small" id="copyMP" hidden onclick="copyMP()">'+t("复制 MP 链接","Copy MP link")+'</button>'+(state.s.phase==='lobby'||state.s.before==='lobby'&&state.s.phase==='paused'?B(t("改时间","Reschedule"),changeTime,"small"):"")+B(t('返回','Back'),leaveDesk,'small leaveDesk')+'</div></div><button id="rejoin" hidden class="primary" onclick="run(()=>act(\'rejoin\'))">'+t('重试原房','Rejoin room')+'</button><div id="stats"><div class="boardTop"></div><div class="liveNotices"><div id="checkIssue" role="alert" hidden></div><div id="timeoutQueue" hidden></div><div class="boardMessages"></div></div><div class="boardBottom"></div></div><div id="actions" class="row wrap"></div><div id="tools"></div><div id="manual" class="row"><input aria-label="IRC" autocomplete="off" onkeydown="chatKey(event)" id="command" class="grow">'+B(t('发送','Send'),sendRoomText,'primary')+'</div><div class="logs" role="log" aria-live="off"></div>'}
 const readAborts=new Set()
 let alerted='',lastLog='',lastControl=''
 function showRoster(){
@@ -549,29 +549,36 @@ function update(){
  ].join('')
  const clock=left?'<b class="clock">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'</b>':''
  const teamSide=team=>'<div class="teamSide '+team+'"><i class="teamDot" aria-hidden="true"></i><span title="'+E(labels[team])+'">'+E(labels[team])+'</span></div>'
- let str=''
+ let top='',messages='',bottom=''
  if(!state.q){
   const score='<div class="score">'+teamSide('red')+'<div class="scoreCenter"><b>'+s.wins.red+' – '+s.wins.blue+'</b></div>'+teamSide('blue')+'</div>'
   const time='<div class="matchTime">'+(state.bo?'<span>BO'+state.bo+'</span>':'')+clock+'</div>'
-  str='<div class="matchSummary"><div class="hudMeta">'+metaPills+'</div>'+score+time+(alertMsg?'<div class="hudAlert" role="alert">'+E(alertMsg)+'</div>':'')+'</div>'
+  top='<div class="matchSummary"><div class="hudMeta">'+metaPills+'</div>'+score+time+'</div>'
+  messages=alertMsg?'<div class="hudAlert" role="alert">'+E(alertMsg)+'</div>':''
  }
  if(available&&(s.phase=='draft'||s.manual&&s.before=='draft'&&s.phase=='paused')){
   const actText=({pick:'Pick',ban:'Ban',protect:'Protect'})[s.action]
   const pool=mapGroups(state.legal)
-  str+='<div class="note draftPanel"><b class="turnTag '+E(s.turn||'')+'">'+E(labels[s.turn])+' · '+E(actText)+'</b><div class="steps mapGroups">'+pool+'</div></div>'
+  top+='<div class="note draftPanel"><b class="turnTag '+E(s.turn||'')+'">'+E(labels[s.turn])+' · '+E(actText)+'</b><div class="steps mapGroups">'+pool+'</div></div>'
  }
  if(!state.q&&available&&['roll','choice'].includes(s.phase)){
-  str+='<div class="steps rollStrip">'+['red','blue'].map(team=>'<span class="seat '+team+'">'+E(labels[team])+' · Roll '+E(s.rolls?.[team]??'—')+'</span>').join('')+'</div>'
+  top+='<div class="steps rollStrip">'+['red','blue'].map(team=>'<span class="seat '+team+'">'+E(labels[team])+' · Roll '+E(s.rolls?.[team]??'—')+'</span>').join('')+'</div>'
  }
  let slots=(s.slots||[]).slice().sort((a,b)=>a.slot-b.slot)
- if(!state.q&&available&&slots.length)str+=roomSeats(slots,state.minimum)
- if(state.q)str=qualifierBoard(phase,left,slots)
+ if(!state.q&&available&&slots.length)bottom=roomSeats(slots,state.minimum)
+ if(state.q)({top,messages,bottom}=qualifierBoard(phase,left,slots))
  // The live clock also ticks between server snapshots. Compare the board independently.
- const frame=str.replace(/<b class="clock">[0-9:]+<\/b>/,'<b class="clock"></b>')
+ const frame=JSON.stringify([top.replace(/<b class="clock">[0-9:]+<\/b>/,'<b class="clock"></b>'),messages,bottom])
  if(prev!==frame){
   const board=prev?captureParts($('#stats'),'.slot,.qalert,.qline,.qjobs,.turnTag',el=>el.classList[0]+':'+(el.querySelector('.slotNum,strong')?.textContent||el.textContent)):null
   const old=$('#stats .score b')?.textContent, turn=$('#stats .turnTag')?.textContent
-  $('#stats').innerHTML=str
+  $('#stats .boardTop').innerHTML=top
+  const notices=$('#stats .boardMessages')
+  if(notices.dataset.content!==messages){
+   notices.innerHTML=messages
+   notices.dataset.content=messages
+  }
+  $('#stats .boardBottom').innerHTML=bottom
   animateParts(board)
   if(old&&old!==$('#stats .score b')?.textContent)popIn($('#stats .score b'))
   if(turn!==$('#stats .turnTag')?.textContent)playMotion($('#stats .turnTag'),[{opacity:.45},{opacity:1}],140)

@@ -1424,7 +1424,7 @@ body[data-view=live] article > #stats{
  body[data-view=live] article > #stats{max-height:48vh;overflow:auto}
 }
 
-#stats:has(> .matchSummary, > .qcard){
+#stats:has(> .boardTop:not(:empty)){
  background:var(--surface);
  border:1px solid var(--line);
  border-radius:var(--r-lg);
@@ -1439,7 +1439,6 @@ body[data-view=live] article > #stats{
  padding:16px 0;
  gap:8px;
 }
-.matchSummary .hudAlert{grid-column:1/-1}
 .matchSummary .hostLabel{overflow-wrap:anywhere;white-space:normal}
 .matchTime{display:flex;align-items:center;justify-content:flex-end;gap:12px;color:var(--muted);font-weight:550}
 .matchTime .clock{
@@ -1694,7 +1693,16 @@ body[data-view=live] article > #stats{
 }
 
 /* 5. Qualifier Board (Redesigned) */
-.qcard{display:grid;gap:9px;padding:12px 0}
+#stats{--notice-gap:12px}
+.qcard{display:grid;gap:9px;padding:var(--notice-gap) 0}
+#stats .boardMessages{display:contents}
+.liveNotices:has(> :not([hidden],.boardMessages), > .boardMessages:not(:empty)){
+ display:grid;
+ gap:8px;
+ padding-bottom:var(--notice-gap);
+}
+.liveNotices .boardMessages > *{margin:0}
+.boardTop:has(+ .liveNotices > :not([hidden],.boardMessages), + .liveNotices > .boardMessages:not(:empty)) > :last-child{padding-bottom:var(--notice-gap)}
 .qhead{
  display:grid;align-items:center;gap:8px;
  grid-template-columns:1fr auto 1fr;
@@ -2311,7 +2319,8 @@ body[data-view=live] #toast{bottom:66px}
  body[data-view=live] main{padding:6px 14px 8px}
  body[data-view=live] article{gap:6px}
  .matchSummary{padding:10px 0;gap:4px}
- .qcard{padding:9px 0;gap:7px}
+ #stats{--notice-gap:9px}
+ .qcard{gap:7px}
  #stats .matchSummary .score b{font-size:calc(24px + var(--delta))}
  .slot{height:28px}
 }

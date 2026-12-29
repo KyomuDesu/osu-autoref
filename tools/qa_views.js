@@ -240,6 +240,11 @@ window.measureDesk=()=>{
   if(buttons.some(b=>b.offsetTop!==buttons[0].offsetTop||b.scrollWidth>b.clientWidth+1||b.offsetHeight>38))
    bad.push(['split options',group.innerText])
  }
+ for(const bar of document.querySelectorAll('#stats .note:not(.draftPanel),#stats .qalert,.hudAlert,#checkIssue,#timeoutQueue')){
+  if(!bar.offsetHeight)continue
+  const rect=bar.getBoundingClientRect()
+  if(!bar.closest('.liveNotices')||rect.top<$('#stats .boardTop').getBoundingClientRect().bottom-1||rect.bottom>$('#stats .boardBottom').getBoundingClientRect().top+1)bad.push(['banner',bar.className||bar.id])
+ }
  for(const el of document.querySelectorAll('.qstrip,#stats')){
  if(el.scrollWidth>el.clientWidth+1)bad.push(['x',el.className||el.id,el.scrollWidth-el.clientWidth])
  if(innerHeight>780&&el.scrollHeight>el.clientHeight+1)bad.push(['y',el.id,el.scrollHeight-el.clientHeight])

@@ -4,7 +4,7 @@ function stageTabs(){
 function orders(){
  const groups=[]
  if(g.actions.filter(k=>k==='ban').length>=2)groups.push(['Ban','pattern'])
- if(p.common.protect!=='private'&&g.actions.includes('protect'))groups.push(['Protect','protectPattern'])
+ if(p.common.protect!=='private'&&g.actions.filter(k=>k==='protect').length>=2)groups.push(['Protect','protectPattern'])
  if(!groups.length)return ''
  return '<div class="order-row">'+groups.map(([name,key])=>row('<strong>'+name+'</strong>'+choice(p.common,key,opts('ABAB','ABBA')),'orderGroup')).join('')+'</div>'
 }

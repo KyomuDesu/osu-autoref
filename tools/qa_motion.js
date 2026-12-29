@@ -114,7 +114,7 @@ window.auditJumps=[]
    zh=lang
    g.actions=['ban','pick','pick']
    refresh()
-   for(const [selector,expected] of [['.source.ban','Ban'],['.source.protect','Ban,Protect'],['.placed.ban','Protect'],['.placed.protect','']]){
+   for(const [selector,expected] of [['.source.ban','Ban'],['.source.protect','Ban'],['.source.protect','Ban,Protect'],['.placed.ban','Protect'],['.placed.protect','']]){
     $(selector).click()
     const groups=[...document.querySelectorAll('.orderGroup strong')].map(e=>e.textContent).join()
     if(groups!==expected)throw Error('order: '+groups)

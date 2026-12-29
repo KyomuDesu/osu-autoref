@@ -185,7 +185,9 @@ def show():
                if(!orders().includes('Ban')||orders().includes('Protect'))return false
                g.actions.pop()
                g.actions.unshift('protect')
-               if(!orders().includes('Protect'))return false
+               if(orders())return false
+               g.actions.unshift('protect')
+               if(!orders().includes('Protect')||orders().includes('Ban'))return false
                g.actions.shift()
                return !orders().includes('Protect')
               }finally{p=old;g=stageBefore}
@@ -329,6 +331,11 @@ def show():
             if "--review" in sys.argv:
                 ev("prefs.appearance='dark';applyAppearance();displayView(cases.findIndex(c=>c[2]==='review'))")
             if "--conflict" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='conflict'))")
+            if "--oauth" in sys.argv:
+                ev("zh=true;prefs.appearance='light';applyAppearance();auth.client=auth.secret='';displayView(cases.findIndex(c=>c[0]==='资格赛 · 人工接管'))")
+                print(ev("""(()=>{const rect=s=>document.querySelector('#stats '+s).getBoundingClientRect()
+                const note=rect('.note')
+                return [note.top-rect('.qstrip').bottom,rect('.qroster').top-note.bottom]})()"""),flush=True)
             if "--qualifiers" in sys.argv:ev("displayView(cases.findIndex(c=>c[0]==='资格赛 · 准备'))")
             if "--rules" in sys.argv:ev("displayView(17)")
             if "--desk" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='pick'))")
