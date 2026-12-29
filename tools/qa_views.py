@@ -116,6 +116,25 @@ def show():
                return !orders().includes('Protect')
               }finally{p=old;g=stageBefore}
             })()""")
+            ev("displayView(0);openP(fresh(),1)")
+            for n in (3,8,5,2,4,6,7,1):
+                ev(f"document.querySelectorAll('.segments button')[{n-1}].click()")
+                wait("!busy")
+                assert ev("p.size")==n
+                if n==1:
+                    assert ev("!$('.teamCapacity')")
+                else:
+                    assert ev("Array.from($('.teamCapacity').options,o=>+o.value)")==list(range(n,17))
+                    assert ev("p.ts>=p.size&&+$('.teamCapacity').value===p.ts")
+            ev("openP({...fixture,size:4,ts:1},0,1)")
+            assert ev("p.ts===4&&$('.teamCapacity').value==='4'")
+            ev("p.common.opt.fm_min=4;$('.teamCapacity').closest('.ruleBlock').querySelectorAll('.segments button')[2].click()")
+            wait("!busy")
+            assert ev("p.size===3&&p.ts===4&&p.common.opt.fm_min===2&&$('.teamCapacity').options[0].value==='3'")
+            ev("$('.teamCapacity').value='12';$('.teamCapacity').dispatchEvent(new Event('change',{bubbles:true}))")
+            wait("db.profiles[0].ts===12")
+            ev("openP(db.profiles[0],0,1)")
+            assert ev("p.ts===12&&p.size===3&&$('.teamCapacity').value==='12'&&!$('dialog').open")
             ev("displayView(23);$('.mapWeightButton').click()")
             wait("step===10&&j===1")
             ev("$('article footer button').click()")

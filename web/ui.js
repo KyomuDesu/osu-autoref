@@ -65,8 +65,8 @@ function B(text,fn,cls='',raw=false){return '<button class="'+cls+'" onclick="ru
 function field(obj,k,title,type='text',hint='',after=null,wide=false){
  const decimal=type==='decimal'||['ez','ezhd'].includes(k)
  if(decimal)type='text'
- const numeric=type==='number',limit=({abort_count:99,percentage:100,ts:16,passes:999,qual_pause_seconds:3600,pause_seconds:3600})[k]||86400
- const lower=['ts','passes','swissCount','per_game','pause_seconds','qual_pause_seconds','ready','draft','clear','solo'].includes(k)?1:0
+ const numeric=type==='number',limit=({abort_count:99,percentage:100,passes:999,qual_pause_seconds:3600,pause_seconds:3600})[k]||86400
+ const lower=['passes','swissCount','per_game','pause_seconds','qual_pause_seconds','ready','draft','clear','solo'].includes(k)?1:0
  let val=obj[k]??'',idx=bind(el=>{
  let msg=''
  if(decimal||numeric||k==='client'){
@@ -106,7 +106,7 @@ function sample(){let x=fresh(),a=x.stages[0];Object.assign(x,{name:'Orbit Cup',
 function openP(x,k=0,i=0){allStages=true;p=copy(x);setupProfile();windowData.channel='';j=i;step=k;screen='edit';editing=true;draw()}
 function endedDesk(){return !!(state.s?.closed||(!state.online&&state.s?.error))}
 function go(s){screen=s;draw()}
-async function save(quiet=false,purge=null){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let list=db.profiles.slice(),index=list.findIndex(x=>x.id===p.id);if(index<0){list.unshift(copy(p));profilePage=0}else list[index]=copy(p);if(!purge&&JSON.stringify(db.profiles.find(x=>x.id===p.id))===JSON.stringify(p))return;await api('save',{profiles:list,purge});db.profiles=list;if(!quiet)toast(t('已保存','Saved'),'saved')}
+async function save(quiet=false,purge=null){const invalid=$("main :invalid");if(invalid){if(!quiet)invalid.reportValidity();throw Error(invalid.validationMessage)}syncLineup(p);initRounds(p);for(let s of p.stages)if(s.pool=='!invalid')throw Error(s.name+t(' 的图池有误',' has invalid IDs'));if(!p.name.trim())throw Error(t('先填赛事名称','Enter a tournament name'));let list=db.profiles.slice(),index=list.findIndex(x=>x.id===p.id);if(index<0){list.unshift(copy(p));profilePage=0}else list[index]=copy(p);if(!purge&&JSON.stringify(db.profiles.find(x=>x.id===p.id))===JSON.stringify(p))return;await api('save',{profiles:list,purge});db.profiles=list;if(!quiet)toast(t('已保存','Saved'),'saved')}
 async function boot(){db=await api('boot');prefs=await api('preferences');zh=prefs.lang?prefs.lang==='zh':/^zh/i.test(navigator.language);Object.assign(auth,await api('api_credentials'));auth.rememberApi=prefs.rememberApi!==false;auth.hideApi=!!prefs.hideApi;if(prefs.sound===false)prefs.volume=0;auth.nick=db.account||db.nick;auth.autoLogin=!!(db.nick&&prefs.autoLogin);state=db.state;if(state.s&&!endedDesk())screen='live';else if(!unlocked&&!db.account)screen='login';draw();if(screen==='login'&&!window.autoTried&&auth.autoLogin&&db.nick&&!db.account){window.autoTried=true;await signIn()}if(!window.checkedRepos&&!state.s){window.checkedRepos=true;await run(pullOnLaunch)}}
 function deletionSettings(){
  let profiles=db.profiles.filter(x=>!x.sample)

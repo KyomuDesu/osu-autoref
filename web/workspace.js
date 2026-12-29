@@ -38,7 +38,6 @@ function rulesPage(){
  if(o.protect_group)html+=line(t('旧规则 · 禁止 Ban 掉每组最后一张图','Legacy · Keep one map per mod'),flag(o,'protect_group'))
  const draft=html;html=''
  if(p.stages.some(s=>!s.q)){
-  o.fm_min=Math.max(Math.min(p.size,2),Math.min(p.size,o.fm_min||2))
   let quota=p.size<4?badge(['','1 Mod','HD + HR','HD + HR · ≤ 1 NM'][p.size]):choice(o,'fm_min',Object.fromEntries(Array.from({length:p.size-1},(_,i)=>[i+2,(i+2)+' Mod'+(o.ezhd_two?'':' · ≤ '+(p.size-i-2)+' NM')])))
   html+=line('FreeMod · '+p.size+'v'+p.size,quota,p.size>=4?t('每队至少 1 HD 和 1 HR','Each side needs 1 HD and 1 HR'):'')
   if(p.size>1&&o.allow_ez)html+=line(t('EZHD 计两个 Mod，但不能代替 HD','EZHD counts as two Mods but cannot replace HD'),flag(o,'ezhd_two'))
@@ -229,7 +228,7 @@ function edit(){
   if($('main :invalid'))return $('main :invalid').reportValidity()
   if(step==0&&!p.name.trim())throw Error(t('请填写赛事全名','Enter a name'))
   if(step==1){
-   if(!Number.isInteger(p.size)||!Number.isInteger(p.ts)||p.size<1||p.size>8||p.ts<p.size)throw Error('1 ≤ N ≤ 8, TS ≥ N')
+   if(!Number.isInteger(p.size)||!Number.isInteger(p.ts)||p.size<1||p.size>8||p.ts<p.size||p.ts>16)throw Error('1 ≤ N ≤ 8, TS ≥ N')
 
   }
   if(step==3&&p.stages.some(s=>s.pool=='!invalid'))throw Error(t('先修正图池中的 ID','Fix the invalid map IDs first'))

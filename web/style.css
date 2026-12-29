@@ -977,6 +977,7 @@ body[data-view=edit] .profileDetails .ruleBlock .setting > div:first-child{
  color:var(--ink);
 }
 .profileDetails .setting input[type=number]{width:112px;height:40px}
+body[data-view=edit] .setting .field > select.teamCapacity{width:112px;height:40px;text-align:center;font-variant-numeric:tabular-nums}
 .profileDetails + .delete-profile{display:flex;margin:18px 0 0 auto}
 @container (max-width:740px){
  .profileDetails .ruleBlock{grid-template-columns:1fr}

@@ -44,6 +44,13 @@ function labelToggles(){
  document.querySelectorAll('.toggle').forEach(el=>el.setAttribute('aria-label',el.closest('.setting').querySelector('strong').textContent))
 }
 const grandFinal=s=>!s.q&&(s.gf||/^(gf|grand finals?)$/i.test(s.name.trim()))
+function syncLineup(profile){
+ const n=profile.size, o=profile.common.opt
+ const capacity=Number(profile.ts)
+ profile.ts=Math.min(16,Math.max(n,Number.isInteger(capacity)?capacity:n))
+ // Only formats with four or more players offer a configurable FM minimum.
+ o.fm_min=n<4?Math.min(n,2):Math.min(n,Math.max(2,Number.isInteger(o.fm_min)?o.fm_min:2))
+}
 function setupProfile(){
  initRounds(p)
  for(const s of p.stages){s.pool??='';s.factors??={};if(s.q&&(/\[FM\]/.test(s.pool)||s.lists?.FM?.trim()))s.qualFM=true}
@@ -66,6 +73,7 @@ function setupProfile(){
   }
  }
 
+ syncLineup(p)
  p.common.opt.qual_reminder??=2
  p.common.opt.auto_team_timeout??=false
  p.common.opt.qual_pause_count??=p.common.opt.pause_count??1
@@ -282,8 +290,10 @@ function overview(){
  return '<div class="profileDetails">'+section(t('赛事名称','Tournament'),names)+section(t('比赛房间','Lobby'),language+preview)+formatPage(true)+'</div>'+deleteButton(p)
 }
 function formatPage(grouped=false){
- const roster=line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{p.ts=Math.max(p.size,p.ts);refresh()}))+
- (p.size>1?line(t('队伍人数上限','Team Size'),slim(p,'ts'),'')+
+ const capacities=Object.fromEntries(Array.from({length:17-p.size},(_,i)=>[p.size+i,p.size+i]))
+ const capacityLabel=t('队伍人数上限','Team Size')
+ const roster=line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{syncLineup(p);refresh()}))+
+ (p.size>1?line(capacityLabel,field(p,'ts','',capacities).replace('<select','<select class="teamCapacity" aria-label="'+capacityLabel+'"'))+
  line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','All'),captains:t('仅队长','Captains')})):'')+
  (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team Vs',true:'Head-to-Head'})): '')
  const scoring=

@@ -60,7 +60,7 @@ def configure(p,j,auth=None,preview=False,progress=None):
     if solo:
         o.update(team_pick=False,team_ban=False,team_timeout=False,lock_replay=False,ezhd_two=False)
     o.update(notify_dc=True,personal=False,global_pick=False,grace=0,tb_pause=False,allow_skip=False,fm_quota=not q)
-    o["fm_min"]=min(n,max(2,min(o.get("fm_min",2),n)))
+    o["fm_min"]=min(n,2) if n<4 else min(n,max(2,o.get("fm_min",2)))
     if q:
         g.update(makeups=True,late="ref")
         o["pause_count"]=o.get("qual_pause_count",g["opt"].get("pause_count",1))
@@ -79,7 +79,7 @@ def configure(p,j,auth=None,preview=False,progress=None):
     else:
         teams={t:parse_list(g[t]) for t in ("red","blue")}
         if solo:check(all(len(v)==1 for v in teams.values()),"1v1 每方只能填写一位选手 / Enter one player per side for 1v1")
-        check(n<=p["ts"] and all(n<=len(v)<=p["ts"] for v in teams.values()),"检查上场人数和名单容量 / Check roster size")
+        check(type(p["ts"]) is int and n<=p["ts"]<=16 and all(n<=len(v)<=p["ts"] for v in teams.values()),"检查上场人数和名单容量 / Check roster size")
         labels={t:str(v[0]) if n==1 else g[t+"Name"].strip() for t,v in teams.items()}
         check(all(labels.values()),"请填双方队名 / Both team names required")
         room="!mp make "+ab
