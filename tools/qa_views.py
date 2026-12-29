@@ -124,15 +124,21 @@ def show():
                 if n==1:
                     assert ev("!$('.teamCapacity')")
                 else:
-                    assert ev("Array.from($('.teamCapacity').options,o=>+o.value)")==list(range(n,17))
+                    assert ev("(()=>{const el=$('.teamCapacity');return [el.type,+el.min,+el.max]})()")==['number',n,16]
+                    assert ev("(()=>{const el=$('.teamCapacity');el.stepDown(20);el.dispatchEvent(new Event('input'));return +el.value===p.size&&p.ts===p.size})()")
                     assert ev("p.ts>=p.size&&+$('.teamCapacity').value===p.ts")
             ev("openP({...fixture,size:4,ts:1},0,1)")
             assert ev("p.ts===4&&$('.teamCapacity').value==='4'")
             ev("p.common.opt.fm_min=4;$('.teamCapacity').closest('.ruleBlock').querySelectorAll('.segments button')[2].click()")
             wait("!busy")
-            assert ev("p.size===3&&p.ts===4&&p.common.opt.fm_min===2&&$('.teamCapacity').options[0].value==='3'")
-            ev("$('.teamCapacity').value='12';$('.teamCapacity').dispatchEvent(new Event('change',{bubbles:true}))")
-            wait("db.profiles[0].ts===12")
+            assert ev("p.size===3&&p.ts===4&&p.common.opt.fm_min===2&&$('.teamCapacity').min==='3'")
+            assert ev("""(()=>{const el=$('.teamCapacity')
+             const type=v=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
+             type('2');if(p.ts!==3||el.value!=='3')return false
+             type('18');if(p.ts!==16||el.value!=='16')return false
+             type('1');el.dispatchEvent(new Event('blur'));if(el.value!=='3'||p.ts!==3)return false
+             type('1');type('12');el.dispatchEvent(new Event('change'));return p.ts===12})()""")
+            wait("db.profiles[0].ts===12&&notices.has('saved')")
             ev("openP(db.profiles[0],0,1)")
             assert ev("p.ts===12&&p.size===3&&$('.teamCapacity').value==='12'&&!$('dialog').open")
             ev("displayView(23);$('.mapWeightButton').click()")

@@ -275,11 +275,12 @@ async function flushEdits(){
  if(!pendingEdit||pendingEdit!==p||!isSaved())return
  const current=pendingEdit
  pendingEdit=null
+ if($('main .teamCapacity:invalid')){pendingEdit=current;return}
  writing=save(!$('main [data-verification="delayed"]'))
  try{await writing}catch(e){pendingEdit=current;throw e}finally{writing=null}
 }
 for(const event of ['change','input','paste','drop'])document.addEventListener(event,e=>{
- if(e.target.closest('main'))scheduleEdit()
+ if(e.target.closest('main')&&!e.target.matches('.teamCapacity'))scheduleEdit()
 },true)
 window.addEventListener('blur',()=>{if(pendingEdit)flushEdits().catch(e=>toast(e.message))})
 function weightField(obj,k,mod,base){

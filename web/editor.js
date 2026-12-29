@@ -287,13 +287,23 @@ function overview(){
  const preview=
  '<div class="roomSample"><small>'+t('房名预览','Room preview')+'</small><b id="titlePreview">'+E(p.short||p.name||'ZKC3')+': (Player A) vs (Player B)</b></div>'
  if(!isSaved())return names+language+preview
- return '<div class="profileDetails">'+section(t('赛事名称','Tournament'),names)+section(t('比赛房间','Lobby'),language+preview)+formatPage(true)+'</div>'+deleteButton(p)
+ return '<div class="profileDetails" data-verification="delayed">'+section(t('赛事名称','Tournament'),names)+section(t('比赛房间','Lobby'),language+preview)+formatPage(true)+'</div>'+deleteButton(p)
+}
+function capacityField(profile,label){
+ const update=bind((el,commit=false)=>{
+  // A leading 1 can still become 10–16. Never persist an incomplete edit.
+  if(!commit&&(el.value===''||el.value==='1'))return
+  const n=el.valueAsNumber
+  profile.ts=Number.isInteger(n)?Math.min(16,Math.max(profile.size,n)):profile.ts
+  el.value=profile.ts
+  if(pendingEdit===profile)scheduleEdit()
+ })
+ return '<label class="field"><input type="number" class="teamCapacity" aria-label="'+E(label)+'" min="'+profile.size+'" max="16" step="1" value="'+profile.ts+'" oninput="handlers['+update+'](this)" onchange="handlers['+update+'](this,true)" onblur="handlers['+update+'](this,true)"></label>'
 }
 function formatPage(grouped=false){
- const capacities=Object.fromEntries(Array.from({length:17-p.size},(_,i)=>[p.size+i,p.size+i]))
  const capacityLabel=t('队伍人数上限','Team Size')
  const roster=line(t('每队上场人数','Players per team'),choice(p,'size',Object.fromEntries(Array.from({length:8},(_,i)=>[i+1,i+1])),()=>{syncLineup(p);refresh()}))+
- (p.size>1?line(capacityLabel,field(p,'ts','',capacities).replace('<select','<select class="teamCapacity" aria-label="'+capacityLabel+'"'))+
+ (p.size>1?line(capacityLabel,capacityField(p,capacityLabel))+
  line(t('邀请','Invite'),choice(p,'invite',{all:t('全员','All'),captains:t('仅队长','Captains')})):'')+
  (p.size==1?line(t('对战模式','Team mode'),choice(p,'h2h',{false:'Team Vs',true:'Head-to-Head'})): '')
  const scoring=
