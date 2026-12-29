@@ -569,8 +569,10 @@ function update(){
  // The live clock also ticks between server snapshots. Compare the board independently.
  const frame=str.replace(/<b class="clock">[0-9:]+<\/b>/,'<b class="clock"></b>')
  if(prev!==frame){
+  const board=prev?captureParts($('#stats'),'.slot,.qalert,.qline,.qjobs,.turnTag',el=>el.classList[0]+':'+(el.querySelector('.slotNum,strong')?.textContent||el.textContent)):null
   const old=$('#stats .score b')?.textContent, turn=$('#stats .turnTag')?.textContent
   $('#stats').innerHTML=str
+  animateParts(board)
   if(old&&old!==$('#stats .score b')?.textContent)popIn($('#stats .score b'))
   if(turn!==$('#stats .turnTag')?.textContent)playMotion($('#stats .turnTag'),[{opacity:.45},{opacity:1}],140)
   prev=frame
@@ -580,6 +582,7 @@ function update(){
  }
  let k=JSON.stringify([state.key,!!s.readonly,!!s.resume_requested,issue.hidden,state.teamTimeout,state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
  if(k!=lastControl||!$('#actions').innerHTML){
+ const controls=captureParts($('main'),'#actions button,#tools button,#amend button,#roomQueries button,.closeMatch,.leaveDesk')
  const previousProtect=$('#actions .protectPanel')?.pending
  lastControl=k
  let cmd=(a,b,x,c='small')=>B(t(a,b),()=>act(x),c)
@@ -654,6 +657,7 @@ function update(){
  $('#amend').hidden=!available
  $('.closeMatch').hidden=!available||s.phase!=='done'||!!s.readonly
  $('.leaveDesk').hidden=!endedDesk()&&s.phase!=='done'
+ animateParts(controls)
  }
  const takeOver=$('header .danger')
  if(takeOver){
@@ -785,6 +789,7 @@ function drawChat(logs,s){
   const anchor=Array.from(box.children).find(el=>el.offsetTop>=box.scrollTop+box.offsetTop)
   if(anchor&&!follow)box._anchor=[anchor.outerHTML,anchor.offsetTop-top]
  }
+ const freshChat=follow&&box.childElementCount>0&&box.lastChild.dataset.tm!==logs.at(-1)?.[0]
  const template=document.createElement('template')
  template.innerHTML=rows.join('')
  Array.from(template.content.children).forEach((el,i)=>{
@@ -794,6 +799,7 @@ function drawChat(logs,s){
   else if(!old.isEqualNode(el))old.replaceWith(el)
  })
  while(box.children.length>rows.length)box.lastChild.remove()
+ if(freshChat)playMotion(box.lastElementChild,[{opacity:.25},{opacity:1}],120)
  if(follow)box.scrollTop=box.scrollHeight
  else if(box._anchor){
   const anchor=Array.from(box.children).find(el=>el.outerHTML===box._anchor[0])
@@ -854,8 +860,15 @@ function reviewMatch(pending={}){
  d.innerHTML='<h2>'+t('校对进度','Review progress')+' · BO'+state.bo+'</h2>'+(orderFields?'<div class="row" style="margin:14px 0">'+orderFields+'</div>':'')+'<div id="liveWins"></div><div class="reviewRows">'+
  [...draft,'TB'].map((token,i)=>{
  const [code,winner,team]=rows[i],tb=token==='TB',kind=tb?'pick':token.slice(0,-1)
- return '<div class="reviewRow"><select aria-label="Team" data-col="2">'+options(team?sides:{'':'—',...sides},team||'')+'</select><b class="'+kind+'">'+(tb?'TB':kind)+'</b><select aria-label="Map" data-col="0">'+options({'':'—',...(tb?{TB:'TB'}:maps),...(kind==='pick'?{}:{'-':t('跳过','Skip')})},code)+'</select>'+(kind==='pick'?'<select aria-label="Winner" data-col="1">'+options({'':t('未决','Pending'),...sides},winner)+'</select>':'')+'</div>'
- }).join('')+'</div>'+(timed?'<label class="check"><input id="cancelExtra" type="checkbox">'+t('若进度发生变化，取消剩余暂停','Cancel remaining timeouts if progress changes')+'</label>':'')+
+ const scored=kind==='pick'
+ const start=!i||scored!==draft[i-1].startsWith('pick')
+ const header=start?'<div class="reviewHead"><span>'+t('操作','Action')+'</span><span>'+t('队伍','Team')+'</span><span>'+t('谱面','Map')+'</span>'+(scored?'<span>'+t('胜方','Winner')+'</span>':'')+'</div>':''
+ const action='<b class="'+kind+'">'+(tb?'TB':kind)+'</b>'
+ const side='<select aria-label="'+t('操作队伍','Team')+'" data-col="2">'+options(team?sides:{'':'—',...sides},team||'')+'</select>'
+ const map='<select aria-label="'+t('谱面','Map')+'" data-col="0">'+options({'':'—',...(tb?{TB:'TB'}:maps),...(scored?{}:{'-':t('跳过','Skip')})},code)+'</select>'
+ const result=scored?'<select class="winnerField" aria-label="'+t('胜方','Winner')+'" data-col="1">'+options({'':t('未决','Pending'),...sides},winner)+'</select>':''
+ return (start?(i?'</section>':'')+'<section class="reviewGroup'+(scored?' scored':'')+'">'+header:'')+'<div class="reviewRow" data-index="'+i+'">'+action+side+map+result+'</div>'
+ }).join('')+'</section></div>'+(timed?'<label class="check"><input id="cancelExtra" type="checkbox">'+t('若进度发生变化，取消剩余暂停','Cancel remaining timeouts if progress changes')+'</label>':'')+
  '<p id="planNext"></p><footer>'+B(t('取消','Cancel'),()=>d.close())+'<button class="primary" id="acceptReview" disabled>'+t('确认校对','Apply')+'</button></footer>'
  d.querySelector('footer').insertAdjacentHTML('beforebegin','<label class="check"><input type="checkbox" id="publishChanges">'+t('确认后在房间公布修改结果','Announce changes in the room')+'</label>')
  const payload=()=>({rows,first,publish:!!$('#publishChanges')?.checked,revision:reviewVersion,cancelTime:!!$('#cancelExtra')?.checked})
@@ -878,9 +891,11 @@ function reviewMatch(pending={}){
  }
  async function preview(){
   const id=++seq
+  const previousRows=d.open?captureParts(d,'.reviewRow',el=>el.dataset.index):null
   valid=false;btn.disabled=true
   const waiting=missing.some(k=>!other(first[k]))
   d.querySelector('.reviewRows').hidden=waiting
+  if(previousRows&&waiting)animateParts(previousRows)
   if(waiting){next.textContent=t('请选择先手队伍','Select the first team');return}
   if(missing.length)d.querySelectorAll('.reviewRow').forEach((node,i)=>{
     const token=draft[i]||'TB',kind=token==='TB'?'pick':token.slice(0,-1)
@@ -921,6 +936,7 @@ function reviewMatch(pending={}){
   }
   if(!r[0]||(winner&&!r[1]))complete=false
  })
+ if(previousRows)animateParts(previousRows)
  const count=k=>wins[k]
   $('#liveWins').textContent=labels.red+'  '+count('red')+' – '+count('blue')+'  '+labels.blue
 

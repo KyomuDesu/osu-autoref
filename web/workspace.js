@@ -2,8 +2,11 @@ function stageTabs(){
  return row(p.stages.map((s,i)=>B(stageLabel(s),()=>changeStage(i),j==i?'small active':'small plain')).join(''),'stageTabs')
 }
 function orders(){
- let c=p.common
- return '<div class="order-row">'+(c.protect==='private'||!g.actions.includes('protect')?['Ban']:['Ban','Protect']).map((name,i)=>row('<strong>'+name+'</strong>'+choice(c,i?'protectPattern':'pattern',opts('ABAB','ABBA')))).join('')+'</div>'
+ const groups=[]
+ if(g.actions.filter(k=>k==='ban').length>=2)groups.push(['Ban','pattern'])
+ if(p.common.protect!=='private'&&g.actions.includes('protect'))groups.push(['Protect','protectPattern'])
+ if(!groups.length)return ''
+ return '<div class="order-row">'+groups.map(([name,key])=>row('<strong>'+name+'</strong>'+choice(p.common,key,opts('ABAB','ABBA')),'orderGroup')).join('')+'</div>'
 }
 const section=(title,body)=>'<section class="ruleBlock"><h3>'+E(title)+'</h3><div>'+body+'</div></section>'
 function rulesPage(){

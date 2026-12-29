@@ -162,7 +162,37 @@ function loginScreen(){
 // Some WebView2 documents deny even access to the localStorage property.
 let prefs={},previewTimer
 function preference(values){Object.assign(prefs,values);return api('preferences',values).catch(e=>toast(e.message))}
-function ring(){if((prefs.volume??50)>0)api('ring',{volume:prefs.volume??50}).catch(()=>{})}
+let alertContext,alertBuffer,alertSource,alertRequest=0
+async function playBonk(level,id){
+ const ctx=alertContext??=new AudioContext()
+ if(ctx.state!=='running')await ctx.resume()
+ alertBuffer??=ctx.decodeAudioData(Uint8Array.from(atob(localBonk),c=>c.charCodeAt(0)).buffer)
+ const clip=await alertBuffer
+ if(id!==alertRequest)return
+ let peak=0
+ for(let ch=0;ch<clip.numberOfChannels;ch++){
+  for(const v of clip.getChannelData(ch))peak=Math.max(peak,Math.abs(v))
+ }
+ if(!peak)throw Error('Silent alert')
+ const gain=ctx.createGain()
+ gain.gain.value=.96*Math.pow(level/100,.7)/peak
+ alertSource?.stop()
+ alertSource=ctx.createBufferSource()
+ alertSource.buffer=clip
+ alertSource.connect(gain).connect(ctx.destination)
+ alertSource.start()
+}
+async function ring(){
+ const volume=Math.min(100,Math.max(0,prefs.volume??50)),id=++alertRequest
+ if(!volume){alertSource?.stop();return}
+ if(localBonk){
+  try{
+   await Promise.race([playBonk(volume,id),new Promise((_,fail)=>setTimeout(()=>fail(Error('Audio unavailable')),700))])
+   return
+  }catch{if(id!==alertRequest)return;alertRequest++}
+ }
+ await api('ring',{volume}).catch(()=>{})
+}
 function previewVolume(v){prefs.volume=Number(v);clearTimeout(previewTimer);previewTimer=setTimeout(()=>{preference({volume:prefs.volume,sound:true});ring()},90)}
 let updateTimer
 function startupDialogs(){
@@ -420,7 +450,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='2.1.1'
+const appVersion='2.1.2'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{

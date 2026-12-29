@@ -517,7 +517,7 @@ header button.danger.isManual:hover:not(:disabled){
  border-bottom:1px solid var(--line);
  overflow-x:auto;
  flex:none;
- scrollbar-width:thin;
+
 }
 #roomTabs button{
  min-height:30px;
@@ -1188,7 +1188,7 @@ body[data-view=edit] .stage-tab.selected{
  background:var(--surface-2);
  text-align:center;
 }
-.pool-box textarea{min-height:196px;resize:vertical;white-space:pre;scrollbar-width:thin}
+.pool-box textarea{min-height:196px;resize:vertical;white-space:pre}
 .pool-box:focus-within strong{color:var(--tone)}
 @media(max-width:1000px){.pool-edit{gap:6px}.pool-box textarea,.pool-box input{font-size:calc(13.5px + var(--delta))}}
 
@@ -1954,10 +1954,10 @@ body[data-view=live] article:has(.protectPanel) .matchSummary{padding:9px 0;gap:
 
 @media(prefers-reduced-motion:no-preference){
  body[data-view=live] :is(.chatbar,#actions,#tools,#manual) button{
-  transition:background-color .14s,color .14s,border-color .14s,transform .12s ease-out;
+  transition:background-color .14s,color .14s,border-color .14s,filter .12s ease-out;
  }
  body[data-view=live] :is(.chatbar,#actions,#tools,#manual) button:active:enabled{
-  transform:scale(.975);
+  filter:brightness(.91);
  }
 }
 /* 7. IRC Chat Log & Message Composer */
@@ -2151,7 +2151,21 @@ dialog.protectWindow .primary{background:var(--blue-solid);border-color:transpar
 dialog.protectWindow footer{margin-top:14px}
 
 /* Review Progress Modal */
-dialog.reviewSheet{width:min(680px,92vw)}
+dialog:has(.reviewRows){width:min(650px,92vw);padding:22px 24px}
+.reviewRows{--columns:72px minmax(0,1fr) 86px minmax(0,1fr)}
+:root[data-size=large] dialog:has(.reviewRows){width:min(702px,92vw)}
+.reviewGroup:not(:has(.reviewRow:not([hidden]))){display:none}
+.reviewGroup + .reviewGroup{margin-top:9px;border-top:1px solid var(--line)}
+.reviewHead{
+ display:grid;grid-template-columns:var(--columns);gap:10px;
+ position:sticky;top:0;z-index:1;background:var(--surface-2);
+ font-size:calc(13px + var(--delta));color:var(--secondary);font-weight:600;
+ line-height:20px;padding:10px 0 4px;
+}
+.reviewHead span{padding-left:10px}
+.reviewHead span:first-child{text-align:center;padding:0}
+.reviewRow .winnerField{transition:opacity .18s ease,border-color .18s ease,background-color .18s ease}
+.reviewRow .winnerField:disabled{opacity:.65}
 #liveWins{
  font-size:calc(20px + var(--delta));
  font-weight:750;
@@ -2165,10 +2179,11 @@ dialog.reviewSheet{width:min(680px,92vw)}
  color:var(--tone);
 }
 .reviewRows{
- max-height:44vh;
+ max-height:min(48vh,calc(100vh - 358px));
+ scroll-padding-top:38px;
  scrollbar-gutter:stable;
  overflow:auto;
- padding:8px 10px;
+ padding:0 12px 10px;
  border:1px solid var(--line);
  border-radius:var(--r-md);
  background:var(--surface-2);
@@ -2176,21 +2191,24 @@ dialog.reviewSheet{width:min(680px,92vw)}
 }
 .reviewRow{
  display:grid;
- grid-template-columns:1.6fr 74px 1fr 1.45fr;
- gap:8px;
+ grid-template-columns:var(--columns);
+ gap:10px;
  align-items:center;
- padding:4px 0;
+ padding:3px 0;
 }
-.reviewRow select{min-width:0;width:100%;height:34px;min-height:34px;padding:4px 8px;font-size:calc(13.5px + var(--delta))}
+.reviewRow select{
+ min-width:0;width:100%;height:32px;min-height:32px;
+ padding:3px 8px;border-radius:6px;
+ font-size:calc(13.5px + var(--delta));
+}
+.reviewRow select:not(:focus):not(:hover),.reviewRow select:disabled{
+ background-color:var(--surface);border-color:transparent;
+}
+.reviewRow select:enabled:hover:not(:focus){border-color:var(--border-strong)}
 .reviewRow b{
- line-height:1.2;
- text-transform:capitalize;
- display:grid;
- place-items:center;
- height:30px;
- border-radius:6px;
- font-size:calc(12.5px + var(--delta));
- font-weight:700;
+ line-height:1.2;text-transform:capitalize;display:grid;place-items:center;
+ height:26px;border-radius:5px;
+ font-size:calc(12.5px + var(--delta));font-weight:650;
 }
 dialog:has(#cancelExtra) #planNext{min-height:2lh}
 #planNext{min-height:1lh;overflow-wrap:anywhere;color:var(--ink);font-weight:600;margin-top:12px}
@@ -2262,13 +2280,28 @@ body[data-view=live] #toast{bottom:66px}
 
 /* ---------- Animations ---------- */
 @keyframes dock-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
-@keyframes modal-pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
- #tools:not(:empty),#amend:not(:empty),#manual:not([style*="none"]){animation:dock-in .2s ease-out}
- dialog[open]:is(.reviewSheet,:has(.changeLog,.roster-scroll,.pcMaps)){animation:fade-in .2s ease-out}
- dialog[open]{animation:modal-pop .24s cubic-bezier(.22,.64,.32,1)}
+ #manual:not([style*="none"]){animation:dock-in .2s ease-out}
+ dialog[open]{animation:fade-in .2s ease-out}
  dialog[open]::backdrop{animation:fade-in .2s ease-out}
+ @supports (transition-behavior:allow-discrete){
+  dialog,dialog::backdrop{transition:opacity .16s ease-in,display .16s allow-discrete,overlay .16s allow-discrete}
+  dialog:not([open]),dialog:not([open])::backdrop{opacity:0;pointer-events:none}
+  details::details-content{opacity:0;transition:opacity .18s ease,content-visibility .18s allow-discrete}
+  details[open]::details-content{opacity:1}
+  @supports (interpolate-size:allow-keywords){
+   details::details-content{
+    interpolate-size:allow-keywords;block-size:0;overflow:clip;
+    transition:block-size .24s cubic-bezier(.22,.64,.32,1),opacity .18s ease,content-visibility .24s allow-discrete;
+   }
+   details[open]::details-content{block-size:auto}
+  }
+  :is(#checkIssue,#timeoutQueue,#rejoin,#copyMP,.reviewRows):not([hidden]){transition:opacity .18s ease}
+  @starting-style{ :is(#checkIssue,#timeoutQueue,#rejoin,#copyMP,.reviewRows):not([hidden]){opacity:0} }
+ }
+ button:enabled:not(.placed,.wordmark,.stage-tab button){transition-property:background-color,border-color,color,box-shadow,opacity,filter;transition-duration:.14s}
+ button:enabled:active:not(.placed,.wordmark){filter:brightness(.91)}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
@@ -2300,3 +2333,99 @@ body[data-view=live] article:has(.protectPanel,#tools:not(:empty)){gap:6px}
 
 :root[data-size=large] .seating .slotGroup{padding:4px;row-gap:4px}
 :root[data-size=large] body[data-view=live] article:has(.protectPanel) .seating{margin-top:4px}
+
+/* Native select semantics with a themed popup in WebView2. */
+@supports (appearance:base-select){
+ select,::picker(select){appearance:base-select}
+ select{align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ select::picker-icon{content:"";width:6px;height:6px;flex:none;margin:0 3px 3px auto;border:solid var(--secondary);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);transition:transform .18s ease}
+ select:open::picker-icon{transform:translateY(3px) rotate(225deg)}
+ ::picker(select){
+  min-width:anchor-size(width);max-width:min(440px,94vw);max-height:min(330px,48vh);
+  margin-block:5px;padding:5px;overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--border-strong);border-radius:11px;
+  background:var(--surface);color:var(--ink);box-shadow:var(--shadow-lg);
+  font:500 calc(14px + var(--delta))/1.4 var(--ui);
+  opacity:0;
+  transition:opacity .16s ease,display .16s allow-discrete,overlay .16s allow-discrete;
+ }
+ select:has(> .optionScroll)::picker(select){overflow:hidden;padding:0}
+ select > .optionScroll{
+  max-height:min(328px,calc(48vh - 2px));overflow:auto;overscroll-behavior:contain;
+  padding:5px;scroll-padding:5px;
+ }
+ select:open::picker(select){opacity:1}
+ @starting-style{select:open::picker(select){opacity:0}}
+ select option{
+  padding:6px 10px;min-height:32px;gap:10px;border-radius:6px;white-space:normal;overflow-wrap:anywhere;
+  transition:color .12s ease,background-color .12s ease;cursor:pointer;
+ }
+ select option::checkmark{order:1;margin-left:auto}
+ select option:hover,select option:focus-visible{background:var(--soft);outline:none}
+ select option:checked{color:var(--ink-accent);background:var(--tint-bg);font-weight:650}
+ select option:disabled{color:var(--placeholder);cursor:default}
+}
+input:is([type=date],[type=time])::-webkit-calendar-picker-indicator{pointer-events:none;opacity:.72}
+input:is([type=date],[type=time]){cursor:pointer}
+input[aria-expanded=true],select:open{border-color:var(--tone);box-shadow:0 0 0 3px var(--tint-bg)}
+.arPicker{
+ position:fixed;inset:auto;margin:0;box-sizing:border-box;padding:10px;
+ color:var(--ink);background:var(--surface);border:1px solid var(--border-strong);
+ border-radius:14px;box-shadow:var(--shadow-lg);font-variant-numeric:tabular-nums;
+ max-height:calc(100vh - 16px);overflow:auto;overscroll-behavior:contain;
+ opacity:0;
+ transition:opacity .18s ease,display .18s allow-discrete,overlay .18s allow-discrete;
+}
+.arPicker:popover-open{opacity:1}
+@starting-style{.arPicker:popover-open{opacity:0}}
+.arPicker button{min-width:0;min-height:32px;height:32px;padding:0 8px;border-radius:7px;font-size:calc(14px + var(--delta));line-height:1.2}
+.arPicker button:not(.primary){border-color:transparent;background:transparent}
+.arPicker button:not(.primary):hover{background:var(--soft)}
+.arPicker button:is([aria-pressed=true],[aria-selected=true]){background:var(--accent);color:var(--on-accent);font-weight:700}
+.arPicker button:focus-visible{outline:2px solid var(--tone);outline-offset:-2px;box-shadow:none}
+.pickFoot,.pickMonth{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pickFoot{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.pickFoot button{padding:0 13px}
+.pickMonth button{width:34px;font-size:22px}
+.pickMonth strong{font-size:calc(15px + var(--delta))}
+.datePicker{width:292px}
+.pickDays{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.pickDays span,.timeLists strong{color:var(--secondary);font-size:calc(12px + var(--delta));line-height:30px;text-align:center}
+.pickDays button{padding:0}
+.pickDays button.outside:not([aria-pressed=true]){color:var(--placeholder)}
+.pickDays button[aria-current=date]:not([aria-pressed=true]){border-color:var(--tint-border);color:var(--ink-accent)}
+.timePicker{width:212px}
+.timeLists{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center}
+.timeLists [role=listbox]{position:relative;height:170px;overflow:auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;scrollbar-gutter:stable;padding-left:6px;padding-right:0}
+.timeLists button{display:block;width:100%;margin:0 0 2px;scroll-snap-align:start}
+/* Shared by pages, dialogs, lists and both axes of scrollable fields. */
+@media (forced-colors:none){
+ ::-webkit-scrollbar{width:6px;height:6px;background:transparent}
+ ::-webkit-scrollbar-button{display:none;width:0;height:0}
+ ::-webkit-scrollbar-track,::-webkit-scrollbar-track-piece,::-webkit-scrollbar-corner{background:transparent}
+ ::-webkit-scrollbar-thumb{
+  min-height:24px;min-width:24px;border-radius:8px;
+  background:color-mix(in srgb,var(--secondary) 38%,transparent) padding-box;
+ }
+ ::-webkit-scrollbar-thumb:vertical{border-inline:1px solid transparent}
+ ::-webkit-scrollbar-thumb:horizontal{border-block:1px solid transparent}
+ ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--secondary) 68%,transparent)}
+ ::-webkit-scrollbar-thumb:active{background-color:var(--secondary)}
+}
+@media(prefers-reduced-motion:reduce){
+ select::picker-icon,::picker(select),dialog::backdrop,details::details-content{transition:none!important;animation:none!important}
+}
+
+@media(prefers-reduced-motion:no-preference){
+ :is(.check input, .toggle, .slot, .qline, .mapGroups button, .mapGroups span, .stage-tab, .tournament, .chip, .badge, .grip, .bar div, .matchRow){
+  transition-property:color,background-color,border-color,box-shadow,opacity;
+  transition-duration:.16s;
+  transition-timing-function:ease-out;
+ }
+ :is(#roomTabs,.subnav,.profilePager,.check,.field,.setting,.roomSample,.qual-config,.matchRows) :is(input,select,textarea):enabled:hover:not(:focus){border-color:var(--secondary)}
+ header .wordmark{transition:opacity .15s ease,scale .15s ease}
+ .wordmark:active{scale:.96}
+ .wordmark:hover{opacity:.83}
+ input[type=range]::-webkit-slider-thumb{transition:scale .14s ease}
+ input[type=range]:active::-webkit-slider-thumb{scale:1.12}
+}

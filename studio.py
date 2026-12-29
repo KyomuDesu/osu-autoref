@@ -678,7 +678,7 @@ class Desk(QualDesk,Simulation):
                     buf=io.BytesIO()
                     with wave.open(buf,"wb") as wav:
                         wav.setparams((1,2,22050,0,"NONE",""))
-                        wav.writeframes(b"".join(struct.pack("<h",int(19000*level*math.sin(i*2*math.pi*880/22050)*min(1,i/100)*math.exp(-i/1400))) for i in range(7800)))
+                        wav.writeframes(b"".join(struct.pack("<h",int(30000*level**0.75*math.sin(i*2*math.pi*880/22050)*min(1,i/100)*math.exp(-i/2800))) for i in range(7800)))
                     winsound.PlaySound(buf.getvalue(),winsound.SND_MEMORY)
                 if level:threading.Thread(target=ding,daemon=True).start()
             return
@@ -1103,14 +1103,29 @@ class Desk(QualDesk,Simulation):
         self._save()
         return self._state()
 
+def system_week_start():
+    # Windows numbers Monday as 0, JavaScript numbers Sunday as 0.
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International") as key:
+                day = int(winreg.QueryValueEx(key, "iFirstDayOfWeek")[0])
+            if 0 <= day <= 6:
+                return (day + 1) % 7
+        except (OSError, ValueError, TypeError):
+            pass
+    return None
+
+
 def page():
     import base64
+    bonk=base64.b64encode((ROOT/"assets"/"sounds"/"bonk.mp3").read_bytes()).decode("ascii")
     notes={lang:(ROOT/"docs"/file).read_text("utf8") for lang,file in (("zh","RELEASE.md"),("en","RELEASE.en.md"))}
     styles = (ROOT/"web"/"style.css").read_text("utf8")
     for font in ("Inter", "SC"):
         data = (ROOT/"assets"/"fonts"/(font+".woff2")).read_bytes()
         styles = styles.replace("/*"+font+"*/",base64.b64encode(data).decode("ascii"))
-    return (ROOT/"web"/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","const releaseText="+json.dumps(notes).replace("<",r"\u003c")+";\n"+"\n".join((ROOT/"web"/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js")))
+    return (ROOT/"web"/"index.html").read_text("utf8").replace("/*STYLE*/",styles).replace("/*SCRIPT*/","const systemWeekStart="+json.dumps(system_week_start())+";const localBonk="+json.dumps(bonk)+";const releaseText="+json.dumps(notes).replace("<",r"\u003c")+";\n"+"\n".join((ROOT/"web"/f).read_text("utf8") for f in ("appearance.js","desk_text.js","ui.js","rounds.js","pool.js","editor.js","workspace.js","qual_ui.js","motion.js","pickers.js")))
 
 if __name__=="__main__":
     import webview
@@ -1126,7 +1141,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.1",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.2",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

@@ -2,6 +2,7 @@
 from PyInstaller.utils.hooks import collect_all
 
 datas = [
+    ('assets/sounds/bonk.mp3', 'assets/sounds'),
     ('assets/fonts', 'assets/fonts'),
     ('assets/AutoRef.ico', 'assets'),
     ('web/*.js', 'web'),
@@ -40,7 +41,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='AutoRef-Beta-v2.1.1',
+    name='AutoRef-Beta-v2.1.2',
     icon='assets/AutoRef.ico',
     debug=False,
     bootloader_ignore_signals=False,

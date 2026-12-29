@@ -31,17 +31,88 @@ def show():
         ev('window.demoEnglishNotes='+json.dumps((ROOT/'docs'/'RELEASE.en.md').read_text('utf8')))
         ev((ROOT/'tools'/'qa_views.js').read_text('utf8'))
         ev("setupViews("+json.dumps(mode)+")")
-        if "--motion" in sys.argv:
+        if "--scrollbars" in sys.argv:
+            w.show()
+            for case,selector in [('time','dialog select'),('review','.reviewRow [data-col="0"]')]:
+                ev(f"displayView(cases.findIndex(c=>c[2]==='{case}'))")
+                time.sleep(.35)
+                print(ev("""(()=>{const sel=window.testSelect=$('"""+selector+"""')
+                 const old=[sel.value,sel.options.length]
+                 sel.focus()
+                 try{sel.showPicker()}catch(e){return e.message}
+                 return [old,sel.value,sel.options.length]
+                })()"""),flush=True)
+                time.sleep(.32)
+                print(ev("""(()=>{const sel=testSelect,group=sel.querySelector('.optionScroll')
+                 return [sel.matches(':open'),group?.offsetWidth,group?.clientWidth,group?.clientHeight,group?.scrollHeight,group?.scrollTop]
+                })()"""),flush=True)
+                assert ev("""(()=>{const g=testSelect.querySelector('.optionScroll')
+                 return testSelect.matches(':open')&&g.offsetWidth-g.clientWidth===6&&g.scrollHeight>g.clientHeight&&
+                  getComputedStyle(g,'::-webkit-scrollbar-button').display==='none'
+                })()""")
+            assert ev("""['main','.reviewRows','.logs','#roomTabs'].every(s=>{
+             const n=$(s),bar=getComputedStyle(n,'::-webkit-scrollbar')
+             return bar.width==='6px'&&bar.height==='6px'&&getComputedStyle(n,'::-webkit-scrollbar-button').display==='none'
+            })""")
+            passed=True
+            w.destroy()
+        elif "--trace-picker" in sys.argv:
+            w.show()
+            ev((ROOT/'tools'/'qa_picker_frames.js').read_text('utf8'))
+            wait("window.pickerReport")
+            print(ev('pickerReport'),flush=True)
+            passed=ev("pickerReport.every(r=>r.frames>2&&r.maxDelta<.1)")
+            w.destroy()
+        elif "--motion" in sys.argv:
             if "--english" in sys.argv:ev("zh=false")
             w.show()
             ev((ROOT/'tools'/'qa_motion.js').read_text('utf8'))
             for _ in range(240):
                 time.sleep(.55)
                 if ev('window.auditDone'):break
-            print(ev('[auditDone,auditCount,auditJumps,err.slice(-3)]'),flush=True)
+            print(ev('[auditDone,auditCount,buttonChecks,frameCount,auditJumps.length,auditJumps.slice(0,6),err.slice(-3)]'),flush=True)
             passed=ev('auditDone&&!auditJumps.length&&!err.length')
             w.destroy()
             if not passed:raise AssertionError("Motion audit failed")
+        elif "--pickers" in sys.argv:
+            if ev("!!localBonk"):
+                ev("window.audioQA=null;playBonk(0,alertRequest).then(()=>window.audioQA=alertSource.buffer.duration).catch(e=>window.audioQA=String(e))")
+                wait("window.audioQA!==null")
+                print("Muted bonk duration",ev("window.audioQA"),flush=True)
+                assert ev("window.audioQA>0")
+            print(ev("navigator.userAgent"),flush=True)
+            for lang in ("true","false"):
+                for theme in ("light","dark"):
+                    ev(f"zh={lang};prefs.appearance='{theme}';applyAppearance();displayView(cases.findIndex(c=>c[2]==='time'))")
+                    time.sleep(.32)
+                    assert ev("getComputedStyle($('dialog select')).appearance==='base-select'"),ev("getComputedStyle($('dialog select')).appearance")
+                    for which in ('date','time'):
+                        ev(f"window.testInput=$('dialog input[type={which}]');testInput.click()")
+                        wait("document.querySelector('.arPicker:popover-open')")
+                        time.sleep(.23)
+                        assert ev("""(()=>{const p=$('.arPicker:popover-open'),r=p.getBoundingClientRect()
+                         return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&p.scrollWidth===p.clientWidth
+                        })()""")
+                        if which=='date':
+                            assert ev("""(()=>{
+                             const days=$('.pickDays'),labels=zh?[...'日一二三四五六']:['Su','Mo','Tu','We','Th','Fr','Sa']
+                             const start=new Date(days.querySelector('button').dataset.date+'T12:00').getDay()
+                             return (systemWeekStart===null||start===systemWeekStart)&&
+                              [...days.querySelectorAll('span')].every((el,i)=>el.textContent===labels[(start+i)%7])&&
+                              [...days.querySelectorAll('button')].every((el,i)=>new Date(el.dataset.date+'T12:00').getDay()===(start+i)%7)
+                            })()""")
+                            ev("$('.pickMonth button:last-child').click();window.targetDay=$('.pickDays button:not(.outside)').dataset.date;$('.pickDays button:not(.outside)').click()")
+                            assert ev("testInput.value===targetDay")
+                        else:
+                            ev("$('.timeLists [role=listbox]').children[23].click();$('.timeLists > div:last-child [role=listbox]').children[59].click();$('.arPicker:popover-open .primary').click()")
+                            assert ev("testInput.value==='23:59'"),ev("testInput.value")
+                        wait("!document.querySelector('.arPicker')")
+                        ev("testInput.click();$('.arPicker:popover-open .pickFoot button:not(.primary):last-child, .timePicker .pickFoot button:first-child').click()")
+                        wait("!document.querySelector('.arPicker')")
+                        assert ev("$('dialog').open&&!err.length"),ev("err")
+                    print(lang,theme,'pickers OK',flush=True)
+            passed=True
+            w.destroy()
         elif demo:
             assert ev(r"""(()=>{
              for(const lang of [true,false]){
@@ -109,7 +180,10 @@ def show():
               try{
                p=fresh();setupProfile();g=p.stages[0]
                if(!p.common.tbWeight||p.common.opt.qual_reminder!==2||['ban','pick','protect'].some(k=>p.common.opt[k+'_expire']!=='ref'))return false
-               if(orders().includes('Protect'))return false
+               if(orders())return false
+               g.actions.push('ban')
+               if(!orders().includes('Ban')||orders().includes('Protect'))return false
+               g.actions.pop()
                g.actions.unshift('protect')
                if(!orders().includes('Protect'))return false
                g.actions.shift()
@@ -214,6 +288,15 @@ def show():
                     try:
                         ev("displayView("+str(i)+")")
                         time.sleep(.036)
+                        if ev("!!document.querySelector('dialog[open] .reviewRows')"):
+                            assert ev("""[...document.querySelectorAll('.reviewGroup')].every(group=>{
+                             const heads=[...group.querySelector('.reviewHead').children]
+                             const base=document.querySelector('.reviewHead').children
+                             return heads.slice(0,3).every((h,i)=>Math.abs(h.getBoundingClientRect().width-base[i].getBoundingClientRect().width)<1)
+                              &&heads[2].getBoundingClientRect().width<=90&&heads.length===(group.classList.contains('scored')?4:3)&&
+                              [...group.querySelectorAll('.reviewRow:not([hidden])')].every(row=>
+                               row.children.length===heads.length&&heads.every((h,i)=>Math.abs(h.getBoundingClientRect().left-row.children[i].getBoundingClientRect().left)<1))
+                            })""")
                         result=ev("measureDesk()") or (not lang and ev("untranslated()"))
                         if result:errors[ev("cases[currentIndex][0]")]=result
                     except Exception as e:
@@ -241,6 +324,8 @@ def show():
         else:
             if "--english" in sys.argv:ev("zh=false")
             ev("displayView(viewMode==='dialogs'?cases.findIndex(c=>c[2]==='"+("dc" if "--english" in sys.argv else "time")+"'):0)")
+            if "--calendar" in sys.argv or "--schedule" in sys.argv or "--clock" in sys.argv or "--zone" in sys.argv:
+                ev("prefs.appearance='dark';applyAppearance();displayView(cases.findIndex(c=>c[2]==='time'))")
             if "--review" in sys.argv:
                 ev("prefs.appearance='dark';applyAppearance();displayView(cases.findIndex(c=>c[2]==='review'))")
             if "--conflict" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='conflict'))")
@@ -249,6 +334,14 @@ def show():
             if "--desk" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='pick'))")
             if "--mixed" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='mixed'))")
             time.sleep(.3)
+            if "--zone" in sys.argv:
+                w.show()
+                time.sleep(.25)
+                ev("$('dialog select').showPicker()")
+            if "--calendar" in sys.argv:
+                ev("$('dialog input[type=date]').click()")
+                print(ev("[systemWeekStart,$('.pickDays span').textContent]"),flush=True)
+            if "--clock" in sys.argv:ev("$('dialog input[type=time]').click()")
             print(ev("[cases.length,cases[currentIndex][0],measureDesk(),err]"),flush=True)
             w.show()
     except Exception:
@@ -256,4 +349,4 @@ def show():
         w.destroy()
 webview.start(show,gui="edgechromium")
 
-if (demo or "--motion" in sys.argv) and not passed:sys.exit(1)
+if (demo or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)

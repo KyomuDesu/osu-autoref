@@ -7,10 +7,82 @@ function playMotion(el,frames,duration=300,delay=0){
  el.animate(frames,{duration:duration*1.15,delay,easing:softOut,fill:'backwards'})
 }
 function popIn(el){playMotion(el,[{opacity:.18},{opacity:1}],260)}
+// Pair controls by meaning across synchronous redraws. Outgoing copies never
+// own focus, handlers, IDs or layout, even when the user immediately clicks again.
+function captureParts(root,selector,key=el=>el.textContent.trim()){
+ if(!root||reduceMotion())return null
+ const items=new Map()
+ for(const el of root.querySelectorAll(selector)){
+  if(el.closest('[inert]'))continue
+  const rect=el.getBoundingClientRect()
+  if(!rect.width||!rect.height||rect.bottom<0||rect.top>innerHeight)continue
+  const id=key(el)
+  if(!items.has(id))items.set(id,[])
+  items.get(id).push({el,rect,signature:el.getAttribute("aria-label")||el.textContent})
+ }
+ return {root,selector,key,items}
+}
+let exitStyles
+function exitLayer(host,rect){
+ if(!exitStyles){
+  exitStyles=new CSSStyleSheet()
+  const rules=Array.from(document.styleSheets[0].cssRules).filter(rule=>rule.type!==CSSRule.FONT_FACE_RULE)
+  exitStyles.replaceSync(rules.map(rule=>rule.cssText).join('\n'))
+ }
+ const layer=document.createElement('div')
+ layer.inert=true
+ layer.setAttribute('aria-hidden','true')
+ Object.assign(layer.style,{position:'fixed',pointerEvents:'none',margin:'0',left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px',overflow:'hidden',zIndex:5})
+ const shadow=layer.attachShadow({mode:'closed'})
+ shadow.adoptedStyleSheets=[exitStyles]
+ const wrapper=document.createElement('div')
+ wrapper.className='order-row'
+ wrapper.style.display='contents'
+ shadow.append(wrapper)
+ host.append(layer)
+ return {layer,wrapper}
+}
+function animateParts(previous){
+ if(!previous||reduceMotion())return
+ const {root,selector,key,items}=previous
+ const current=captureParts(root,selector,key)
+ if(!current)return
+ for(const [id,entries] of current.items)for(const {el,rect} of entries){
+  const from=items.get(id)?.shift()
+  if(el.matches('.placed'))continue
+  if(!from){playMotion(el,[{opacity:0},{opacity:1}],185);continue}
+  if(el.matches('.slot,.qline')&&from.signature!==(el.getAttribute("aria-label")||el.textContent))
+   playMotion(el,[{opacity:.55},{opacity:1}],150)
+  const dx=from.rect.left-rect.left,dy=from.rect.top-rect.top
+  if((dx||dy)&&Math.abs(dy)<170&&Math.abs(dx)<400&&!el.matches('.reviewRow'))
+   playMotion(el,[{translate:dx+'px '+dy+'px'},{translate:'0 0'}],185)
+ }
+ for(const entries of items.values())for(const {el,rect:r} of entries){
+  if(el.querySelector('input[type=password]')||!el.isConnected&&root.id==='stats'&&!root.childElementCount)continue
+  const clip=root.matches('dialog')?root.querySelector('.reviewRows')?.getBoundingClientRect():null
+  if(clip&&(r.top<clip.top||r.bottom>clip.bottom))continue
+  const host=root.closest('dialog[open]')||document.body
+  const ghost=el.cloneNode(true)
+  ghost.hidden=false
+  ghost.inert=true
+  ghost.setAttribute('aria-hidden','true')
+  for(const node of [ghost,...ghost.querySelectorAll('*')]){
+   for(const name of node.getAttributeNames())if(name==='id'||name.startsWith('on')||name==='autofocus')node.removeAttribute(name)
+  }
+  ghost.querySelectorAll('select').forEach((field,i)=>field.selectedIndex=el.querySelectorAll('select')[i].selectedIndex)
+  const {layer,wrapper}=exitLayer(host,r)
+  if(!el.matches('.orderGroup'))wrapper.className=''
+  Object.assign(ghost.style,{margin:'0',width:r.width+'px',height:r.height+'px'})
+  wrapper.append(ghost)
+  const anim=layer.animate([{opacity:.9},{opacity:0}],{duration:135,easing:'ease-out'})
+  anim.onfinish=anim.oncancel=()=>layer.remove()
+ }
+}
+const editorParts=()=>captureParts($('main'),'.placed,.orderGroup,article > footer,.setting,.ruleBlock:not(:has(.setting)),.matchRow,.stage-tab,.tournament,.qual-config,.roomSample',el=>el.className.split(' ')[0]+':'+(el.querySelector('strong,h3,h2,button')?.textContent||el.textContent))
 function captureView(){
  let data=document.body.dataset
  const pane=$('main .rulePane')
- return {filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:markerRect(group.querySelector('.picked'))})),selected:markerRect($('main .rulesNav .selected')),
+ return {parts:screen==='edit'||screen==='home'||screen==='account'?editorParts():null,filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:markerRect(group.querySelector('.picked'))})),selected:markerRect($('main .rulesNav .selected')),
   toggles:[...document.querySelectorAll('article .toggle')].map(e=>e.classList.contains('on')),
   pieces:[...document.querySelectorAll('.tracklist .placed')].map(e=>({name:e.textContent,rect:e.getBoundingClientRect()})),
   bar:$('.bar div')?.getBoundingClientRect().width}
@@ -37,6 +109,7 @@ function animateView(before){
   if(before.bar)playMotion($('.bar div'),[{width:before.bar+'px'},{width:$('.bar div')?.getBoundingClientRect().width+'px'}],320)
   return
  }
+ if(data.sid===before.sid)animateParts(before.parts)
  if(data.sid===before.sid)document.querySelectorAll('article .segments').forEach((group,i)=>{
   if(before.groups[i]?.key===group.textContent)slideMarker(group.querySelector('.picked'),before.groups[i].rect)
  })
@@ -70,13 +143,14 @@ function animateView(before){
  })
 }
 document.addEventListener('toggle',e=>{
+ if(CSS.supports('selector(details::details-content)'))return
  if(e.target.tagName==='DETAILS'&&e.target.open)for(const el of [...e.target.children].slice(1))popIn(el)
 },true)
 function markerRect(tab){
  return (tab?.querySelector(':scope > i')||tab)?.getBoundingClientRect()
 }
 function slideMarker(tab,from){
- if(!tab||!from)return
+ if(!tab||!from||reduceMotion())return
  tab.querySelector(':scope > i')?.remove()
  tab.classList.remove('sliding')
  const to=tab.getBoundingClientRect(),dx=from.left-to.left
@@ -94,6 +168,7 @@ function slideMarker(tab,from){
 function slideRules(before){
  slideMarker($('main .rulesNav .selected'),before.selected)
  const pane=$('main .rulePane')
+ if(!pane||reduceMotion())return
  pane.getAnimations().forEach(a=>a.cancel())
  const dx=step>Number(before.page)?10:-10
  pane.animate([{transform:'translateX('+dx+'px)'},{transform:'none'}],{duration:180,easing:softOut})

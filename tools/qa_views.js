@@ -1,12 +1,24 @@
 window.cases=[]
 window.currentIndex=0
 window.viewMode=''
-ring=()=>{}
+const previewAlert=ring
+ring=()=>{if(screen==="account")return previewAlert()}
 api=async(op,d)=>{
  if(op==='preferences')return {...prefs,...d}
  if(op==='release_notes')return zh?window.demoNotes:window.demoEnglishNotes
  if(op==='app_update')return {enabled:false}
- if(op==='review_preview')return {target:['draft','Ban','red'],queued:[]};if(['preferences','save','ring'].includes(op))return {};throw Error('离线预览')}
+ if(op==='review_preview'){
+  const wins={red:0,blue:0}
+  for(const [i,[map,win,team]] of d.rows.entries()){
+   const action=state.draft[i]?.slice(0,-1)||'TB'
+   if(!map)return {target:['draft',action[0].toUpperCase()+action.slice(1),team],queued:[]}
+   if(action!=='pick'&&action!=='TB')continue
+   if(!win)return {target:['ready',map,team],queued:[]}
+   if(++wins[win]>state.bo/2)return {target:['done',win],queued:[]}
+  }
+  return {target:['ready','TB'],queued:[]}
+ }
+ if(['preferences','save','ring'].includes(op))return {};throw Error('离线预览')}
 window.setupViews=mode=>{
  viewMode=mode
  window.fixture=copy(p);fixture.common.perMap=true;fixture.common.opt.allow_ez=true
@@ -79,7 +91,7 @@ window.setupViews=mode=>{
  }
  refreshPreviewControls()
  nav.append(Object.assign(document.createElement('small'),{textContent:'Alt + ← / →'}))
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('dialog').open)$('dialog').close();if(e.altKey&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();displayView(currentIndex+(e.key==='ArrowRight'?1:-1))}},true)
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector(':popover-open,select:open')&&$('dialog').open)$('dialog').close();if(e.altKey&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();displayView(currentIndex+(e.key==='ArrowRight'?1:-1))}},true)
 }
 window.displayView=i=>{
  currentIndex=(i+cases.length)%cases.length
