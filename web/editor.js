@@ -296,9 +296,10 @@ function capacityField(profile,label){
   const n=el.valueAsNumber
   profile.ts=Number.isInteger(n)?Math.min(16,Math.max(profile.size,n)):profile.ts
   el.value=profile.ts
+  updateStepCue(el)
   if(pendingEdit===profile)scheduleEdit()
  })
- return '<label class="field"><input type="number" class="teamCapacity" aria-label="'+E(label)+'" min="'+profile.size+'" max="16" step="1" value="'+profile.ts+'" oninput="handlers['+update+'](this)" onchange="handlers['+update+'](this,true)" onblur="handlers['+update+'](this,true)"></label>'
+ return '<label class="field"><input type="number" class="teamCapacity" data-limit="'+stepLimit(profile.ts,profile.size,16)+'" aria-label="'+E(label)+'" min="'+profile.size+'" max="16" step="1" value="'+profile.ts+'" oninput="handlers['+update+'](this)" onchange="handlers['+update+'](this,true)" onblur="handlers['+update+'](this,true)"></label>'
 }
 function formatPage(grouped=false){
  const capacityLabel=t('队伍人数上限','Team Size')

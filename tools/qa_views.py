@@ -125,10 +125,24 @@ def show():
                     assert ev("!$('.teamCapacity')")
                 else:
                     assert ev("(()=>{const el=$('.teamCapacity');return [el.type,+el.min,+el.max]})()")==['number',n,16]
-                    assert ev("(()=>{const el=$('.teamCapacity');el.stepDown(20);el.dispatchEvent(new Event('input'));return +el.value===p.size&&p.ts===p.size})()")
+                    assert ev("(()=>{const el=$('.teamCapacity');el.stepDown(20);el.dispatchEvent(new Event('input',{bubbles:true}));return el.dataset.limit==='min'&&+el.value===p.size&&p.ts===p.size})()")
                     assert ev("p.ts>=p.size&&+$('.teamCapacity').value===p.ts")
             ev("openP({...fixture,size:4,ts:1},0,1)")
             assert ev("p.ts===4&&$('.teamCapacity').value==='4'")
+            assert ev("""(()=>{const el=$('.teamCapacity'),old=prefs.appearance
+             try{
+              for(const mode of ['dark','light']){
+               prefs.appearance=mode;applyAppearance()
+               const cue=()=>['--step-up','--step-down'].map(k=>getComputedStyle(el).getPropertyValue(k).includes("0.34")).join()
+               const move=n=>{el.stepUp(n);el.dispatchEvent(new Event('input',{bubbles:true}))}
+               if(cue()!=='false,true')return false
+               move(1);if(cue()!=='false,false')return false
+               move(20);if(cue()!=='true,false')return false
+               move(-20);if(cue()!=='false,true')return false
+              }
+              return true
+             }finally{prefs.appearance=old;applyAppearance()}
+            })()""")
             ev("p.common.opt.fm_min=4;$('.teamCapacity').closest('.ruleBlock').querySelectorAll('.segments button')[2].click()")
             wait("!busy")
             assert ev("p.size===3&&p.ts===4&&p.common.opt.fm_min===2&&$('.teamCapacity').min==='3'")

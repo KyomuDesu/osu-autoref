@@ -62,6 +62,16 @@ function bind(fn){return handlers.push((...args)=>{
  return result
 })-1}
 function B(text,fn,cls='',raw=false){return '<button class="'+cls+'" onclick="run(handlers['+bind(fn)+'])">'+(raw?text:E(text))+'</button>'}
+function stepLimit(value,min,max){
+ if(value===''||!Number.isFinite(+value))return ''
+ return +value<=min?'min':+value>=max?'max':''
+}
+function updateStepCue(el){
+ el.dataset.limit=stepLimit(el.value,+el.min,+el.max)
+}
+document.addEventListener('input',event=>{
+ if(event.target.matches('.field input[type=number]'))updateStepCue(event.target)
+})
 function field(obj,k,title,type='text',hint='',after=null,wide=false){
  const decimal=type==='decimal'||['ez','ezhd'].includes(k)
  if(decimal)type='text'
@@ -94,7 +104,7 @@ function field(obj,k,title,type='text',hint='',after=null,wide=false){
  if(after){if(['number','text','area'].includes(type)){if(!el.matches(':focus'))setTimeout(()=>{if(!busy&&el.isConnected)after()},160);else after()}else after()}})
  let at=' on'+(after||type=='check'||typeof type=='object'?'change':'input')+'="handlers['+idx+'](this)"'
  if(type=='check')return '<label class="check"><input type="checkbox" '+(val?'checked':'')+at+'>'+E(title)+'</label>'
- let content=typeof type=='object'?'<select'+at+'>'+Object.entries(type).map(([v,n])=>'<option value="'+E(v)+'" '+(String(v)==String(val)?'selected':'')+'>'+E(n)+'</option>').join('')+'</select>':type=='area'?'<textarea rows="4"'+at+'>'+E(val)+'</textarea>':'<input '+(decimal?'inputmode="decimal" ':numeric?'min="'+lower+'" max="'+limit+'" step="1" ':'')+'autocomplete="off" type="'+type+'" value="'+E(val)+'"'+at+'>'
+ let content=typeof type=='object'?'<select'+at+'>'+Object.entries(type).map(([v,n])=>'<option value="'+E(v)+'" '+(String(v)==String(val)?'selected':'')+'>'+E(n)+'</option>').join('')+'</select>':type=='area'?'<textarea rows="4"'+at+'>'+E(val)+'</textarea>':'<input '+(decimal?'inputmode="decimal" ':numeric?'data-limit="'+stepLimit(val,lower,limit)+'" min="'+lower+'" max="'+limit+'" step="1" ':'')+'autocomplete="off" type="'+type+'" value="'+E(val)+'"'+at+'>'
  return '<label class="field '+(wide?'wide':'')+'">'+E(title)+content+(hint?'<small>'+E(hint)+'</small>':'')+'</label>'
 }
 const row=(s,c='')=>'<div class="row wrap '+c+'">'+s+'</div>',grid=(s,c='')=>'<div class="grid '+c+'">'+s+'</div>',card=(h,s)=>'<div class="card">'+(h?'<h3>'+E(h)+'</h3>':'')+s+'</div>',note=s=>'<div class="note">'+E(s)+'</div>',head=(a,b,c)=>'<div class="eyebrow">'+E(a)+'</div><h1>'+E(b)+'</h1><p>'+E(c)+'</p>',badge=x=>'<span class="badge">'+E(x)+'</span>'
