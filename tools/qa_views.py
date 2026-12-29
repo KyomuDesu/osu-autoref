@@ -31,7 +31,39 @@ def show():
         ev('window.demoEnglishNotes='+json.dumps((ROOT/'docs'/'RELEASE.en.md').read_text('utf8')))
         ev((ROOT/'tools'/'qa_views.js').read_text('utf8'))
         ev("setupViews("+json.dumps(mode)+")")
-        if "--scrollbars" in sys.argv:
+        if "--select-motion" in sys.argv:
+            w.show()
+            for lang in ('true','false'):
+                ev(f"zh={lang};displayView(17);navigate(4)")
+                time.sleep(.4)
+                ev("""window.limitField=()=>[...document.querySelectorAll('.setting select')].find(s=>s.innerText.includes('Double Pick')||s.textContent.includes('Double Pick'))
+                window.changeField=(f,v)=>{f.value=v;f.dispatchEvent(new Event('change',{bubbles:true}))}
+                window.widths=()=>[...document.querySelectorAll('.time-line select')].map(s=>[s.offsetWidth,s.scrollWidth-s.clientWidth])
+                limitField().scrollIntoView({block:'center'})""")
+                for v in ('1','2','0'):
+                    ev(f"changeField(limitField(),'{v}')")
+                    time.sleep(.06)
+                    print(lang,v,ev("[limitField().offsetWidth,limitField().getAnimations().length,limitField().closest('.setting').querySelector('.check')?.getAnimations().length]"),flush=True)
+                    time.sleep(.32)
+                    assert ev("!measureDesk()&&!err.length"),ev("[measureDesk(),err]")
+                ev("navigate(5)")
+                time.sleep(.42)
+                for v in ('ref','transfer','ref'):
+                    ev(f"changeField($('.time-line select'),'{v}')")
+                    time.sleep(.35)
+                    print(lang,v,ev("widths()"),flush=True)
+                    assert ev("widths()[0][0]"+(">" if v=='transfer' else "===")+"widths()[1][0]")
+                    assert ev("widths().every(([w,x])=>x<=1)&&!measureDesk()"),ev('measureDesk()')
+                for y in (12,90):
+                    ev(f"""window.box=$('.time-line select');Object.assign(box.style,{{position:'fixed',left:'80px',top:'{y}%',zIndex:12}});box.showPicker()""")
+                    time.sleep(.42)
+                    print(ev("[box.matches(':open'),box.getBoundingClientRect().top,box.querySelector('.optionScroll').getBoundingClientRect().top,box.hasAttribute('data-above')]"),flush=True)
+                    assert ev("box.matches(':open')&&box.hasAttribute('data-above')===(box.querySelector('.optionScroll').getBoundingClientRect().top<box.getBoundingClientRect().top)")
+                    ev("navigate(4);navigate(5)")
+                    time.sleep(.32)
+            passed=True
+            w.destroy()
+        elif "--scrollbars" in sys.argv:
             w.show()
             for case,selector in [('time','dialog select'),('review','.reviewRow [data-col="0"]')]:
                 ev(f"displayView(cases.findIndex(c=>c[2]==='{case}'))")
@@ -338,6 +370,7 @@ def show():
                 return [note.top-rect('.qstrip').bottom,rect('.qroster').top-note.bottom]})()"""),flush=True)
             if "--qualifiers" in sys.argv:ev("displayView(cases.findIndex(c=>c[0]==='资格赛 · 准备'))")
             if "--rules" in sys.argv:ev("displayView(17)")
+            if "--timers" in sys.argv:ev("displayView(17);navigate(5)")
             if "--desk" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='pick'))")
             if "--mixed" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='mixed'))")
             time.sleep(.3)
@@ -356,4 +389,4 @@ def show():
         w.destroy()
 webview.start(show,gui="edgechromium")
 
-if (demo or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)
+if (demo or "--select-motion" in sys.argv or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)
