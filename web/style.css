@@ -1009,17 +1009,16 @@ body[data-view=edit] article:has(> .rulePane){overflow-x:clip;overflow-y:visible
 /* Timers & Disconnects */
 .time-line{
  display:grid;
- grid-template-columns:calc(var(--label-width) + 2px) 96px minmax(0,1fr);
+ grid-template-columns:calc(var(--label-width) + 2px) 96px minmax(0,var(--expiry-width,230px));
  gap:10px 12px;
  align-items:center;
  margin-bottom:10px;
 }
-html:lang(en) .timerSections{--timer-label:174px}
+html:lang(en) .timerSections{--expiry-width:292px;--timer-label:174px}
 .time-line.labels{font-size:calc(12.5px + var(--delta));color:var(--muted);margin-bottom:6px}
 .time-line.labels span:nth-child(2){text-align:center}
 .time-line strong{font-size:calc(14px + var(--delta));font-weight:600}
-.time-line .field:has(> select){justify-self:start;width:fit-content;max-width:100%}
-.time-line .field select{field-sizing:content;width:auto;max-width:100%}
+.time-line .field select{width:100%;max-width:100%}
 .timerSections{--timer-label:144px}
 body[data-view=edit] article .timerSections .ruleBlock{--label-width:var(--timer-label)}
 .timerSections .time-line:last-child{margin-bottom:0}
@@ -2349,8 +2348,7 @@ body[data-view=live] article:has(.protectPanel,#tools:not(:empty)){gap:6px}
  select,::picker(select){appearance:base-select}
  select{align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  select::picker-icon{content:"";width:6px;height:6px;flex:none;margin:0 3px 3px auto;border:solid var(--secondary);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);transition:transform .18s ease}
- select:open::picker-icon{border-color:var(--tone)}
- select:open[data-above]::picker-icon{transform:translateY(3px) rotate(225deg)}
+ select:open::picker-icon{transform:translateY(3px) rotate(225deg)}
  ::picker(select){
   min-width:anchor-size(width);max-width:min(440px,94vw);max-height:min(330px,48vh);
   margin-block:5px;padding:5px;overflow:auto;overscroll-behavior:contain;
