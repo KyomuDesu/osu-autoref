@@ -2,6 +2,34 @@
 ;(()=>{
  // WebView draws the picker in a separate layer. Scroll its option group
  // instead so the popup uses the same scrollbar as an ordinary list.
+ const selectSizes=new WeakMap()
+ const popupObserver=new ResizeObserver(entries=>{
+  for(const {target} of entries){
+   if(target.tagName==='SELECT'&&target.offsetWidth)selectSizes.set(target,target.getBoundingClientRect().width)
+  }
+ })
+ // The rules editor can replace the entire form during the change event.
+ // Resolve the matching field after the handler, before the next paint.
+ document.addEventListener('change',e=>{
+  const old=e.target
+  if(old.tagName!=='SELECT'||reduceMotion())return
+  const root=old.closest('dialog,main')||document.body
+  const index=[...root.querySelectorAll('select')].indexOf(old)
+  const width=selectSizes.get(old)
+  const row=old.closest('.setting .row')
+  const before=row?captureParts(row,'.check'):null
+  requestAnimationFrame(()=>{
+   const field=old.isConnected?old:root.querySelectorAll('select')[index]
+   if(!field||field.value!==old.value||!field.offsetWidth||field.options.length!==old.options.length)return
+   const after=field.closest('.setting .row')
+   if(before&&after){before.root=after;animateParts(before)}
+   const end=field.getBoundingClientRect().width
+   if(width&&Math.abs(width-end)>1&&field.closest('.setting,.time-line')){
+    playMotion(field,[{width:width+'px'},{width:end+'px'}],190)
+   }
+   playMotion(field,[{color:'transparent',backgroundColor:'var(--tint-bg)'},{color:getComputedStyle(field).color,backgroundColor:getComputedStyle(field).backgroundColor}],170)
+  })
+ },true)
  function prepareOptions(select){
   if(!select.options.length||select.multiple||select.size>1||
      !CSS.supports('appearance:base-select')||select.querySelector(':scope > .optionScroll'))return
@@ -12,6 +40,7 @@
   group.append(...select.children)
   select.append(group)
   select.selectedIndex=index
+  popupObserver.observe(select)
  }
  function prepareGroup(node){
   if(node.matches('select'))prepareOptions(node)
