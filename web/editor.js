@@ -154,6 +154,7 @@ async function signIn(){
  try{
   db.account=await api('login',auth);db.nick=auth.remember?db.account:'';auth.pw='';unlocked=true
   go(editing?'edit':'home')
+  if(db.startup&&!Object.hasOwn(prefs,'autoUpdate'))startupDialogs()
  }finally{b.disabled=false;b.textContent=t('登录','Sign in')}
 }
 function loginScreen(){
@@ -201,6 +202,7 @@ function startupDialogs(){
  const d=$('dialog')
  if(state.s||d.open)return
  if(!Object.hasOwn(prefs,'autoUpdate')){
+  if(!db.account)return
   d.innerHTML='<h2>'+t('自动更新','Automatic updates')+'</h2><p>'+t('更新前会自动备份当前程序和赛事数据。\n仅保留最近一次备份。','AutoRef backs up the app and tournament data before each update.\nOnly the latest backup is kept.')+'</p><label class="check"><input type="checkbox" checked>'+t('开启自动更新（推荐）','Enable automatic updates')+'</label><footer><button class="primary">'+t('确认','Confirm')+'</button></footer>'
   d.querySelector('button').onclick=()=>run(async()=>{
    const enabled=d.querySelector('input').checked

@@ -31,7 +31,51 @@ def show():
         ev('window.demoEnglishNotes='+json.dumps((ROOT/'docs'/'RELEASE.en.md').read_text('utf8')))
         ev((ROOT/'tools'/'qa_views.js').read_text('utf8'))
         ev("setupViews("+json.dumps(mode)+")")
-        if "--exits" in sys.argv or "--races" in sys.argv:
+        if "--login" in sys.argv:
+            ev("""window.loginResult=''
+            ;(async()=>{
+              const base=api
+              let fail=true,checks=0
+              const check=(v,msg)=>{if(!v)throw Error(msg);checks++}
+              const d=$('dialog')
+              d.close();state={};editing=false;db.startup=true;db.existingData=false
+              db.account='';db.nick='saved';prefs={};unlocked=false;go('login')
+              api=async(op,data)=>{
+                if(op==='login'){if(fail)throw Error('test login failed');return 'TestRef'}
+                if(op==='boot')return db
+                if(op==='api_credentials')return {}
+                return base(op,data)
+              }
+              startupDialogs()
+              check(!d.open,'before login')
+              $('.access .plain').click()
+              await new Promise(r=>setTimeout(r,50))
+              check(screen==='home'&&!d.open,'skip')
+              go('login')
+              try{await signIn()}catch(e){if(e.message!=='test login failed')throw e}
+              check(!d.open&&!db.account,'failed login')
+              fail=false
+              await signIn()
+              check(d.open&&d.querySelector('input:checked')&&screen==='home','manual login')
+              d.querySelector('input').checked=false
+              d.querySelector('button').click()
+              await new Promise(r=>setTimeout(r,100))
+              check(!d.open&&prefs.autoUpdate===false,'opt out')
+              for(const setting of [true,false,undefined]){
+                db.account='';db.nick='saved';db.state={}
+                prefs={autoLogin:true,notesSeen:appVersion}
+                if(setting!==undefined)prefs.autoUpdate=setting
+                window.autoTried=false;window.checkedRepos=true;unlocked=false
+                await boot();startupDialogs()
+                check(db.account==='TestRef'&&d.open===(setting===undefined),'auto login '+setting)
+              }
+              window.loginResult='passed '+checks
+            })().catch(e=>window.loginResult=String(e));void 0""")
+            wait('window.loginResult')
+            print(ev('loginResult'),flush=True)
+            passed=ev("loginResult==='passed 8'&&!err.length")
+            w.destroy()
+        elif "--exits" in sys.argv or "--races" in sys.argv:
             w.show()
             ev((ROOT/'tools'/('qa_races.js' if '--races' in sys.argv else 'qa_exits.js')).read_text('utf8'))
             for _ in range(100):
@@ -377,4 +421,4 @@ def show():
         w.destroy()
 webview.start(show,gui="edgechromium")
 
-if (demo or "--races" in sys.argv or "--exits" in sys.argv or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)
+if (demo or "--login" in sys.argv or "--races" in sys.argv or "--exits" in sys.argv or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)
