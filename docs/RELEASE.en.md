@@ -1,9 +1,8 @@
-# AutoRef · beta v2.1.2
+# AutoRef · beta v2.1.3
 
-- In the progress editor, the winner column now appears only for Pick and TB. Ban and Protect show the team and map.
-- Ban and Protect each show the ABAB / ABBA setting only when each team gets at least two turns for that action.
-- Match and qualifier banners now appear together above the player list.
-- Date, time and drop-down menus now match your theme. The calendar uses your Windows setting for the first day of the week.
-- Fields for expiry actions and draft limits resize smoothly to fit the selected text.
-- Scrollbars now look consistent throughout the app. Fixed a small jump at the end of the calendar and other opening animations.
-- Referee alerts now use the Bonk sound. You can adjust the volume in Settings.
+- AutoRef keeps tracking a start command already sent when someone calls !ref during the countdown. Selecting a different map also discards outdated map commands.
+- Letting teammates Pick or Ban no longer gives them timeout privileges. If the turn changes during a player lookup, the old request no longer costs the team a timeout.
+- Score timing checks now include scores received during manual control.
+- Duplicate scores from the previous qualifier map no longer trigger a referee alert during the next countdown.
+- Fixed the panel briefly switching back to automatic mode after a takeover and the Unpause button appearing late.
+- Adjusted spacing around rolls and fixed controls lingering after rapid option changes.

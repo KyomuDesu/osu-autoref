@@ -28,7 +28,7 @@ window.setupViews=mode=>{
   ...['Tournament','Stages','Mappool','Rules','Timers','Disconnects','Matches','Map multipliers'].map(v=>'Edit · '+v),
   'GitHub sync','Qualifier pool','Qualifiers · Matches','Qualifiers · Schedule','Qualifiers · Review','Match · Matches','Match · Schedule','Match · Review',
   'Delete tournament','Delete match','Credentials','Validation','Import rules','Export rules','Import pool','Export pool','Import match','Export match','GitHub pull','GitHub push',
-  ...['Lobby','Roll','Order','Referee order','Manual Protect','Both Protects','Protect','Ban','Pick','Ready','Check failed','Countdown','16 players','Scoring','TB','Timeout queue','Timer error','Technical pause','Manual control','Manual play','Set map','Review progress','Undo','Referee request','Player disconnected','Abort request','Aborting','Missing finish','Score review','Close room','Reconnect','Match complete','Closed'].map(v=>'Match · '+v),
+  ...['Lobby','Roll','Order','Referee order','Manual Protect','Protect','Ban','Pick','Ready','Check failed','Countdown','16 players','Scoring','TB','Timeout queue','Timer error','Technical pause','Manual control','Manual play','Set map','Review progress','Undo','Referee request','Player disconnected','Abort request','Aborting','Missing finish','Score review','Close room','Reconnect','Match complete','Closed'].map(v=>'Match · '+v),
   ...['Lobby','Reschedule','Roster','Start short-handed','Force start','Ready','Countdown','16 players','Scoring','Paused','Clear room','Make-up ready','Late make-up','Referee request','Score conflict','Manual control','Set map','Sync progress','Scan MP','Manual play','Missing finish','Read-only','Reconnect','Save failed','Close room','Complete','Closed'].map(v=>'Qualifiers · '+v),
   'Select stage','Delete stage','Version mismatch','Compatibility risk'
  ]
@@ -39,7 +39,7 @@ window.setupViews=mode=>{
  ['成绩冲突','review','conflict'],['人工接管','ready','manual'],['手动切图','ready','map'],['校准进度','ready','align'],
  ['MP 扫描','ready','scan'],['手动比赛中','playing','manual'],['未收到结束回执','playing','finish'],['房间只读','ready','readonly'],['重新连接','playing','offline'],['保存失败','ready','storage'],['关房确认','ready','close'],['比赛结束','done'],['已关闭','done','closed']]
  const finals=[
- ['等候入场','lobby'],['Roll','roll'],['决定顺序','choice'],['裁判指定顺序','choice','order'],['裁判录入 Protect','choice','protect'],['双方 Protect','draft','entry'],['Protect','draft','public'],['Ban','draft'],['Pick','draft','pick'],['切图准备','ready'],['检查未通过','ready','check'],['开图倒计时','starting'],['16 人对局','playing'],['等待结算','settle'],['TB','ready','tb'],['暂停排队','ready','timeout'],['计时异常','ready','issue'],['技术暂停','paused'],['人工接管','ready','manual'],['人工比赛中','playing','manual'],['手动切图','ready','map'],['校对进度','ready','review'],['撤销上一步','draft','undo'],['裁判请求','ready','ref'],['玩家掉线','playing','dc'],['请求 abort','playing','abort'],['中止本局','aborting'],['未收到结束回执','playing','finish'],['成绩存疑','review'],['手动关房','ready','close'],['重连','playing','offline'],['比赛结束','done'],['已关闭','done','closed']]
+ ['等候入场','lobby'],['Roll','roll'],['决定顺序','choice'],['裁判指定顺序','choice','order'],['裁判录入 Protect','choice','protect'],['Protect','draft','public'],['Ban','draft'],['Pick','draft','pick'],['切图准备','ready'],['检查未通过','ready','check'],['开图倒计时','starting'],['16 人对局','playing'],['等待结算','settle'],['TB','ready','tb'],['暂停排队','ready','timeout'],['计时异常','ready','issue'],['技术暂停','paused'],['人工接管','ready','manual'],['人工比赛中','playing','manual'],['手动切图','ready','map'],['校对进度','ready','review'],['撤销上一步','draft','undo'],['裁判请求','ready','ref'],['玩家掉线','playing','dc'],['请求 abort','playing','abort'],['中止本局','aborting'],['未收到结束回执','playing','finish'],['成绩存疑','review'],['手动关房','ready','close'],['重连','playing','offline'],['比赛结束','done'],['已关闭','done','closed']]
  cases=[
  ['赛事库','page','home'],['登录','page','login'],['首次更新设置','page','startup'],['更新日志','page','notes'],['空赛事库','page','empty'],['设置','page','account'],['GitHub 导入','page','repo'],
  ...pages().slice(0,7).map((title,n)=>['新建 · '+title,'page','w'+n]),
@@ -54,7 +54,7 @@ window.setupViews=mode=>{
  }
  cases.forEach((c,i)=>c.en=englishTitles[i])
  if(mode==='dialogs'){
-  const modalPages=[3,4,7,23,31,32,34,35,36,37,38,39,40,41,42,48,63,64,65,66,67,68,70,71,72,74,77,78,79,80,88,89,90,92,93,96,98,100,101,103,104,105,106]
+  const modalPages=[3,4,7,23,31,32,34,35,36,37,38,39,40,41,42,62,63,64,65,66,67,69,70,71,73,76,77,78,79,87,88,89,91,92,95,97,99,100,102,103,104,105]
   cases=modalPages.map(i=>cases[i-1])
   cases.push(Object.assign(['资格赛 · 勾选补图','ready','missed'],{en:'Qualifiers · Select make-ups'}))
  }
@@ -163,7 +163,7 @@ window.displayView=i=>{
   slots[5].team='red'
  }
  const key=extra==='tb'?'TB':'HD1'
- const s={phase,channel,key,manual,closed:extra==='closed',readonly:extra==='readonly',storage:extra==='storage',slots,first:{ban:'red',pick:'blue',protect:'red'},wins:{red:3,blue:2},before:'ready',paused_by:'tech',log:[],step:0,turn:'red',action:extra==='pick'?'pick':['entry','public'].includes(extra)?'protect':'ban',rolls:{red:82,blue:54},scores:{},counts:{},incident:[],queue:[],results:[],protected:[],used:[],lineup:{},room_view:{name:room,status:['playing','starting'].includes(phase)?phase:'',map:'12345',code:key,mods:'NF HD'},deadline:0}
+ const s={phase,channel,key,manual,closed:extra==='closed',readonly:extra==='readonly',storage:extra==='storage',slots,first:{ban:'red',pick:'blue',protect:'red'},wins:{red:3,blue:2},before:'ready',paused_by:'tech',log:[],step:0,turn:'red',action:extra==='pick'?'pick':extra==='public'?'protect':'ban',rolls:{red:82,blue:54},scores:{},counts:{},incident:[],queue:[],results:[],protected:[],used:[],lineup:{},room_view:{name:room,status:['playing','starting'].includes(phase)?phase:'',map:'12345',code:key,mods:'NF HD'},deadline:0}
  if(q&&phase==='lobby')s.room_view={name:room}
  if(q&&phase!=='lobby')s.results=pool.slice(0,phase==='done'?18:6).map(key=>({key}))
  for(const v of slots){s.lineup[v.name]={...v,display:v.name};if(v.score&&v.uid!==16)s.scores[v.name]=v.score}
@@ -176,7 +176,7 @@ window.displayView=i=>{
   if(['clear','makeup','waive'].includes(extra))logs[1][2]='[AutoRef] NM1 | Ready up'
   if(['ready','starting'].includes(phase))s.deadline=state.clockNow+state.left
  }
- if(!q&&phase==='draft'&&extra!=='entry'&&extra!=='undo'){
+ if(!q&&phase==='draft'&&extra!=='undo'){
   const action=s.action[0].toUpperCase()+s.action.slice(1)
   s.deadline=state.clockNow+90
   logs.splice(0,logs.length,
@@ -188,7 +188,7 @@ window.displayView=i=>{
  }
  if(extra==='order')s.ref_order=true
  if(extra==='review'){s.log=[['red','ban','NM1'],['blue','ban','NM2'],['blue','pick','HD1']];s.results=[{winner:'red'}]}
- if(extra==='entry'||extra==='protect')state.protectForm={step:0,tokens:[['red',false],['blue',false]],legal:state.legal,ready:extra==='entry',entries:{}}
+ if(extra==='protect')state.protectForm={step:0,tokens:[['red',false],['blue',false]],legal:state.legal,ready:false,entries:{}}
  if(extra==='tb')s.wins={red:6,blue:6}
  if(extra==='timeout'||extra==='issue'){s.extra_active='red';s.extra_time=[['blue',120]];if(extra==='issue')s.break_issue='暂停计时未确认，请核对房间 / Timeout timer unconfirmed'}
  if(extra==='undo')state.undo=[{id:1,kind:'ban',detail:'Northern Lights · Ban · NM4'}]
@@ -218,7 +218,7 @@ window.displayView=i=>{
  notified='';alerted='';lastControl='';readAborts.clear()
  screen='live';draw()
  if(extra==='close')Array.from(document.querySelectorAll('#tools button')).find(b=>b.textContent==='!mp close')?.click()
- const open={roster:showRoster,absent:absenceDialog,force:()=>{absenceDialog();$('dialog .danger').click()},time:changeTime,map:manualMap,align:alignDialog,review:reviewMatch,entry:chooseProtect,undo:requestUndo}
+ const open={roster:showRoster,absent:absenceDialog,force:()=>{absenceDialog();$('dialog .danger').click()},time:changeTime,map:manualMap,align:alignDialog,review:reviewMatch,undo:requestUndo}
  if(open[extra])open[extra]()
  if(extra==='teamAlert'&&($('dialog').open||$('#checkIssue').hidden))throw Error('Ready banner missing')
  if(extra==='teamOptions'||extra==='teamConfirm')teamTimeoutDialog()

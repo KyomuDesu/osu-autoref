@@ -156,7 +156,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         s["call"]=who
         self.record(["ref request",who,s["phase"]])
         if s["phase"]=="starting":
-            s.update(phase="ready",forced=False)
+            # A queued start can still be withdrawn. A sent one needs its receipt.
+            if not (s.get("start_sent") or s.get("room_view",{}).get("status")=="starting"):
+                s.update(phase="ready",forced=False)
             self.arm(0)
         if self.q:self.send("!mp aborttimer")
         s["ref_at"]=self.clock()
@@ -171,6 +173,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
     def release(self):
         s=self.s
         s.pop("call",None)
+        if s["phase"]=="starting" and not s.get("deadline"):
+            self.arm(15)
         if not self.q and s.get("paused_by")=="ref" and s["phase"]=="paused":
             s["phase"]=s["before"]
             self.arm(max(0.1,s.get("left",0)-(self.clock()-s.pop("ref_at",self.clock()))) if s.get("left") else 0)
@@ -581,6 +585,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         s=self.s
         if self.q or s.get("pending_review_change") or s.get("before")!="settle":return
         if not s["lineup"] or s["lineup"].keys()!=s["scores"].keys() or s["incident"]:return
+        # Preserve suspect results for the normal audit on handoff.
+        if score_guard.needs_audit(s):return
         totals,players=self.score_details()
         if s.get("tb_show"):
             self.end_show(totals,players)
@@ -641,6 +647,12 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if not getattr(self,"live",False):breaks.finish_stop(self)
         return True
 
+    def timeout_context(self):
+        # Two consecutive Ban turns share a phase, as do two map attempts.
+        s=self.s
+        return (s["phase"],s["step"],s.get("action"),s.get("turn"),
+                s.get("key"),s.get("attempt"),len(s["results"]))
+
     def player(self,nick,msg):
         s=self.s
         if s["phase"]=="done":
@@ -670,9 +682,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             return
         if msg in ("!ref","!timeout") and norm(nick) not in self.names:
             prior=self.pending_calls.get(norm(nick))
-            if prior and prior[0]==msg and self.clock()-prior[1]<3:return
-            if len(self.pending_calls)<16:
-                self.pending_calls[norm(nick)]=(msg,self.clock(),s["phase"])
+            context=self.timeout_context()
+            if prior and prior[0]==msg and prior[2]==context and self.clock()-prior[1]<3:return
+            if prior or len(self.pending_calls)<16:
+                self.pending_calls[norm(nick)]=(msg,self.clock(),context)
                 if not self.snapshot:
                     self.inspect("sync")
             return
@@ -682,7 +695,10 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         if s.get("call"):
             return
         t=self.captain(nick)
-        if not t and not self.q and ((s["phase"]=="draft" and s.get("action") in ("pick","ban") and self.opt.get("team_"+s["action"])) or (msg=="!timeout" and self.opt.get("team_timeout"))):
+        if not t and not self.q and (
+            self.opt.get("team_timeout") if msg=="!timeout" else
+            s["phase"]=="draft" and s.get("action") in ("pick","ban") and self.opt.get("team_"+s["action"])
+        ):
             t=next((side for side,ids in self.teams.items() if self.names.get(norm(nick)) in ids),None)
         if self.q:
             uid=self.names.get(norm(nick))
@@ -1277,8 +1293,8 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
                 self.display[str(v["uid"])]=v.get("display") or n
         self.names=aliases.copy()
         pending,self.pending_calls=self.pending_calls,{}
-        for name,(cmd,ts,phase) in pending.items():
-            if name in rows and self.clock()-ts<=25 and (cmd=="!ref" or s["phase"]==phase):
+        for name,(cmd,ts,context) in pending.items():
+            if name in rows and name in aliases and self.clock()-ts<=25 and (cmd=="!ref" or self.timeout_context()==context):
                 self.player(name,cmd)
         if s.get("manual") or s.get("call") or s["phase"]=="paused":
             return

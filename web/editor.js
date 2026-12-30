@@ -8,6 +8,7 @@ const line=(label,control,desc='')=>'<div class="setting"><div><strong>'+E(label
 const slim=(obj,k,n='',type='number')=>field(obj,k,n,type)
 const flag=(obj,k)=>'<button role="switch" aria-checked="'+!!obj[k]+'" class="toggle '+(obj[k]?'on':'')+'" onclick="handlers['+bind(()=>{obj[k]=!obj[k];refresh()})+']()"><span></span></button>' 
 function navigate(i){
+ if(i!==step)clearExits()
  if(step===8&&i!==8&&i!==9&&editingGame){
   const saved=db.profiles.find(x=>x.id===p.id)?.games?.find(m=>m.id===editingGame.id)
   const index=p.games.indexOf(editingGame)
@@ -114,6 +115,7 @@ function chooseGame(m){
 function currentGame(){return p.games.find(x=>x.id==p.current&&x.sid==g.sid)}
 let previousPage='home';function goBack(){go(previousPage)}
 function draw(keep=false){
+ clearExits()
  let motion=captureView();let y=$('main').scrollTop
  // An open dialog still owns callbacks from the previous render.
  if(!$('dialog').open)handlers=[]
@@ -450,7 +452,7 @@ function repoBar(){
  if(!link)return B(t('配置 GitHub','Connect GitHub'),()=>repoDialog(p),'small')
  return row(B('GitHub / '+link.repo,()=>repoDialog(p),'plain small')+B(t('↻ 更新','↻ Update'),()=>syncOptions(false),'small')+B(t('上传','Upload'),()=>syncOptions(true),'small'),'repoBar')
 }
-const appVersion='2.1.2'
+const appVersion='2.1.3'
 function compatible(version){
  if(version===appVersion)return true
  return new Promise(resolve=>{

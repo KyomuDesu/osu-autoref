@@ -9,7 +9,18 @@ function playMotion(el,frames,duration=300,delay=0){
 function popIn(el){playMotion(el,[{opacity:.18},{opacity:1}],260)}
 // Pair controls by meaning across synchronous redraws. Outgoing copies never
 // own focus, handlers, IDs or layout, even when the user immediately clicks again.
-function captureParts(root,selector,key=el=>el.textContent.trim()){
+// Exit copies live outside the original CSS hierarchy. Keep resolved geometry
+// before the render detaches the source, including inherited grid tracks.
+const exitNodes=':not(option,optgroup,.optionScroll,.optionScroll *)'
+const exitProps=['display','gridTemplateColumns','gridTemplateRows','gap','alignItems','justifyItems','justifyContent','flexDirection','flexWrap','padding','fontSize','fontWeight','lineHeight','whiteSpace','boxSizing','width','height','minWidth','maxWidth','minHeight','maxHeight','borderWidth']
+function exitLayout(el){
+ if(!el.matches('.setting,.check,.orderGroup,.ruleBlock,.matchRow,.stage-tab,.qual-config,.reviewRow,.roomSample,footer,.qline,.qjobs'))return
+ return [el,...el.querySelectorAll(exitNodes)].map(node=>{
+  const css=getComputedStyle(node)
+  return exitProps.map(key=>css[key])
+ })
+}
+function captureParts(root,selector,key=el=>el.textContent.trim(),exiting=true){
  if(!root||reduceMotion())return null
  const items=new Map()
  for(const el of root.querySelectorAll(selector)){
@@ -18,10 +29,24 @@ function captureParts(root,selector,key=el=>el.textContent.trim()){
   if(!rect.width||!rect.height||rect.bottom<0||rect.top>innerHeight)continue
   const id=key(el)
   if(!items.has(id))items.set(id,[])
-  items.get(id).push({el,rect,signature:el.getAttribute("aria-label")||el.textContent})
+  items.get(id).push({el,rect,layout:exiting?exitLayout(el):null,signature:el.getAttribute("aria-label")||el.textContent})
  }
  return {root,selector,key,items}
 }
+// Fixed exit snapshots must not outlive their layout.
+const exits=new Map()
+function clearExits(root,selector){
+ for(const [layer,source] of exits){
+  if(root&&!(selector?source.root===root&&source.selector===selector:
+      root.contains(source.root)||source.root.contains(root)))continue
+  exits.delete(layer)
+  layer.remove()
+ }
+}
+window.addEventListener('resize',()=>clearExits())
+document.addEventListener('scroll',e=>{
+ if(e.target===document||e.target.matches?.('main,dialog,.reviewRows'))clearExits(e.target)
+},true)
 let exitStyles
 function exitLayer(host,rect){
  if(!exitStyles){
@@ -45,11 +70,12 @@ function exitLayer(host,rect){
 function animateParts(previous){
  if(!previous||reduceMotion())return
  const {root,selector,key,items}=previous
- const current=captureParts(root,selector,key)
+ clearExits(root,selector)
+ const current=captureParts(root,selector,key,false)
  if(!current)return
  for(const [id,entries] of current.items)for(const {el,rect} of entries){
   const from=items.get(id)?.shift()
-  if(el.matches('.placed'))continue
+  if(el.matches('.placed')||from?.noTranslate)continue
   if(!from){playMotion(el,[{opacity:0},{opacity:1}],185);continue}
   if(el.matches('.slot,.qline')&&from.signature!==(el.getAttribute("aria-label")||el.textContent))
    playMotion(el,[{opacity:.55},{opacity:1}],150)
@@ -57,12 +83,18 @@ function animateParts(previous){
   if((dx||dy)&&Math.abs(dy)<170&&Math.abs(dx)<400&&!el.matches('.reviewRow'))
    playMotion(el,[{translate:dx+'px '+dy+'px'},{translate:'0 0'}],185)
  }
- for(const entries of items.values())for(const {el,rect:r} of entries){
+ for(const entries of items.values())for(const {el,rect:r,layout} of entries){
   if(el.querySelector('input[type=password]')||!el.isConnected&&root.id==='stats'&&!root.childElementCount)continue
   const clip=root.matches('dialog')?root.querySelector('.reviewRows')?.getBoundingClientRect():null
   if(clip&&(r.top<clip.top||r.bottom>clip.bottom))continue
   const host=root.closest('dialog[open]')||document.body
   const ghost=el.cloneNode(true)
+  if(layout)[ghost,...ghost.querySelectorAll(exitNodes)].forEach((node,i)=>{
+   if(!layout[i])return
+   exitProps.forEach((prop,k)=>{node.style[prop]=layout[i][k]})
+   node.style.transition='none'
+   node.style.animation='none'
+  })
   ghost.hidden=false
   ghost.inert=true
   ghost.setAttribute('aria-hidden','true')
@@ -74,16 +106,18 @@ function animateParts(previous){
   if(!el.matches('.orderGroup'))wrapper.className=''
   Object.assign(ghost.style,{margin:'0',width:r.width+'px',height:r.height+'px'})
   wrapper.append(ghost)
-  const anim=layer.animate([{opacity:.9},{opacity:0}],{duration:135,easing:'ease-out'})
-  anim.onfinish=anim.oncancel=()=>layer.remove()
+  const anim=layer.animate([{opacity:.9},{opacity:0}],{duration:135,easing:'ease-out',fill:'forwards'})
+  exits.set(layer,{root,selector})
+  anim.onfinish=anim.oncancel=()=>{exits.delete(layer);layer.remove()}
  }
 }
+const toggleKey=el=>el.closest('.setting')?.querySelector('strong')?.textContent||el.getAttribute('aria-label')
 const editorParts=()=>captureParts($('main'),'.placed,.orderGroup,article > footer,.setting,.ruleBlock:not(:has(.setting)),.matchRow,.stage-tab,.tournament,.qual-config,.roomSample',el=>el.className.split(' ')[0]+':'+(el.querySelector('strong,h3,h2,button')?.textContent||el.textContent))
 function captureView(){
  let data=document.body.dataset
  const pane=$('main .rulePane')
  return {parts:screen==='edit'||screen==='home'||screen==='account'?editorParts():null,filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:markerRect(group.querySelector('.picked'))})),selected:markerRect($('main .rulesNav .selected')),
-  toggles:[...document.querySelectorAll('article .toggle')].map(e=>e.classList.contains('on')),
+  toggles:new Map([...document.querySelectorAll('article .toggle')].map(e=>[toggleKey(e),e.classList.contains('on')])),
   pieces:[...document.querySelectorAll('.tracklist .placed')].map(e=>({name:e.textContent,rect:e.getBoundingClientRect()})),
   bar:$('.bar div')?.getBoundingClientRect().width}
 }
@@ -127,8 +161,8 @@ function animateView(before){
   }else for(const el of document.querySelectorAll('article > .card,article > .setting,.tracklist'))popIn(el)
   return
  }
- document.querySelectorAll('article .toggle').forEach((el,i)=>{
-  const wasOn=before.toggles[i],on=el.classList.contains('on')
+ document.querySelectorAll('article .toggle').forEach(el=>{
+  const wasOn=before.toggles.get(toggleKey(el)),on=el.classList.contains('on')
   if(wasOn!==undefined&&wasOn!==on)
    playMotion(el.firstElementChild,[{transform:'translateX('+(wasOn?20:0)+'px)'},{transform:'translateX('+(on?20:0)+'px)'}],150)
  })

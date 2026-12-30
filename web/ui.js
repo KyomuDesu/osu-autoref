@@ -33,7 +33,8 @@ function toast(m,type='warning'){
   }
   if(reduceMotion()){finish();return}
   setTimeout(finish,ms+35)
-  item.el.animate([{transform:'translateX(0)',opacity:1},{transform:'translateX(105%)',opacity:0}],{duration:ms,easing:'ease-in',fill:'forwards'}).finished.then(finish,finish)
+  const current=getComputedStyle(item.el)
+  item.el.animate([{transform:current.transform,opacity:current.opacity},{transform:'translateX(105%)',opacity:0}],{duration:ms,easing:'ease-in',fill:'forwards'}).finished.then(finish,finish)
  }
 }
 function reviewMessage(reason,key){
@@ -264,15 +265,28 @@ async function start(op,key){
  state=await api(op,{p,j,auth:op=='demo'?{}:auth,channel:op=="live"?currentGame()?.channel:"",key})
  windowData.channel='';toast('','progress');go('live')
 }
+// Manual takeover bypasses busy. Invalidate older snapshots before awaiting it.
+let deskEpoch=0
+const takingControl=new Set()
 async function switchControl(key,on){
+ if(key!==state.key||takingControl.has(key))return
  if(!on)return run(()=>act('manual',{on:false,auth}))
+ const epoch=++deskEpoch
+ takingControl.add(key)
  // An unrelated pending save or room query must never swallow a local stop.
  try{
   const next=await api('manual',{on:true})
-  if(state.key===key&&next.key===key){state=next;update()}
- }catch(e){toast(e.message)}
+  if(epoch===deskEpoch&&state.key===key&&next.key===key){state=next;if(screen==='live')update()}
+ }catch(e){toast(e.message)}finally{takingControl.delete(key)}
 }
-async function act(op,d={}){state=await api(op,d);if(screen!='live')go('live');else update()}
+async function act(op,d={}){
+ const key=state.key
+ if(takingControl.has(key))throw Error(t('正在切换到人工模式','Switching to manual control'))
+ const epoch=++deskEpoch,next=await api(op,d)
+ if(epoch!==deskEpoch||state.key!==key)return
+ state=next
+ if(screen!='live')go('live');else update()
+}
 let forceCloseKey=null
 function manualTools(){
  const send=(m,confirm=false)=>B('!mp '+m,()=>{
@@ -587,8 +601,9 @@ function update(){
   const node=$('#stats .clock'),value=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
   if(node&&node.textContent!==value)node.textContent=value
  }
- let k=JSON.stringify([state.key,!!s.readonly,!!s.resume_requested,issue.hidden,state.teamTimeout,state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
- if(k!=lastControl||!$('#actions').innerHTML){
+ let k=JSON.stringify([state.key,!!s.readonly,!!s.resume_requested,issue.hidden,!!state.canUnpause,state.teamTimeout,state.protectForm,s.resume_requested,s.step,s.turn,s.action,s.ref_order,room.status,!!(auth.client&&auth.secret),s.phase,s.manual,s.call,s.paused_by,online,s.closing,s.closed,s.key,zh,state.undo?.[0]?.id,s.before,state.checking,state.roster?.length,s.makeup?.uid,s.slots?.length,s.storage,s.readonly,state.scan?.state,s.conflict,s.needs_sync,state.missing?.length,s.aborted])
+ if(k!==lastControl||!$('#actions').dataset.rendered){
+ $('#actions').dataset.rendered='1'
  const controls=captureParts($('main'),'#actions button,#tools button,#amend button,#roomQueries button,.closeMatch,.leaveDesk')
  const previousProtect=$('#actions .protectPanel')?.pending
  lastControl=k
@@ -654,7 +669,6 @@ function update(){
    toast(f.ready?t('BP 顺序已确定，请确认双方 Protect','Order set. Confirm both Protects.'):t('请录入双方 Protect','Enter both teams’ Protects'),'protect')
   }
  }
- if($('dialog').open&&$('dialog').classList.contains('protectWindow'))refreshProtect?.()
  $('#amend').innerHTML=s.manual&&!state.q&&!s.readonly&&!s.closed?B(t('校对进度','Review progress'),reviewMatch,'primary small'):''
  $('#roomQueries').hidden=!available||!!s.readonly
  $('#roomQueries .endTimeout').hidden=!state.canUnpause
@@ -982,7 +996,7 @@ async function switchRoom(key){
  stashRoom()
  const x=await window.pywebview.api.dispatch('state',{_desk:key}).then(r=>{if(!r.ok)throw Error(deskText(r.error));return r.data})
  if(!x.s)return
- state=x;lastControl=lastLog='';alerted=''
+ deskEpoch++;state=x;lastControl=lastLog='';alerted=''
  go('live')
  $('#command').value=roomDrafts.get(key)||''
  drawRooms()
@@ -1028,8 +1042,9 @@ async function pollRooms(){
  try{
  await loadRooms()
  if(busy||!state.s||state.s.closed)return
- const current=state.key,x=await api('state')
- if(!busy&&x.s&&state.key===current&&current===x.key){
+ if(takingControl.has(state.key))return
+ const epoch=deskEpoch,current=state.key,x=await api('state')
+ if(!busy&&epoch===deskEpoch&&x.s&&state.key===current&&current===x.key){
  state=x
  if(screen==='live')update()
  else if(x.s.closed){draw(true);toast(t('房间已关闭','Room closed'),'room-'+state.key)}
@@ -1046,56 +1061,3 @@ function manualMap(){
  box.showModal()
 }
 const protectAlerts=new Set()
-let refreshProtect=null
-function chooseProtect(){
- const d=$('dialog'),desk=state.key,f=state.protectForm
- if(!f||d.open)return
- const sides=['red','blue'],entries=Object.fromEntries(sides.map(k=>[k,[...(f.entries[k]||[])]]))
- const count=k=>f.tokens.filter(([team,skip])=>team===k&&!skip).length
- let active=count('red')?'red':'blue'
- d.classList.add('protectWindow')
- d.addEventListener('close',()=>{if(d.open&&d.querySelector('#submitProtect'))return;d.classList.remove('protectWindow');refreshProtect=null},{once:true})
- d.innerHTML='<header><h2>Protect</h2><span id="pcStatus"></span></header><div class="pcSides">'+sides.map(k=>
-  '<button class="pcTeam '+k+'" data-team="'+k+'"><strong>'+E(state.labels[k])+'</strong><b></b></button>'
- ).join('')+'</div><div class="pcMaps">'+f.legal.map(code=>'<button data-map="'+E(code)+'">'+E(code)+'</button>').join('')+'</div><footer><button class="plain" id="backProtect">'+t('取消','Cancel')+'</button><button id="submitProtect" class="primary">'+t('确认 Protect','Confirm Protect')+'</button></footer>'
- const submit=$('#submitProtect')
- refreshProtect=()=>{
-  if(!d.contains(submit))return
-  let current=state.protectForm
-  if(state.key!==desk||!current||current.step!==f.step||JSON.stringify(current.tokens)!==JSON.stringify(f.tokens)){d.close();return}
-  $('#pcStatus').textContent=current.ready?t('BP 顺序已确定','BP order confirmed'):t('待 BP 顺序确定后公布','Publish once BP order is set')
-  for(const k of sides){
-   const section=d.querySelector('[data-team="'+k+'"]'),list=entries[k],n=count(k)
-   section.querySelector('b').textContent=n?list.join(' · ')||(n===1?'—':'0 / '+n):'Skip'
-   section.setAttribute('aria-pressed',String(k===active))
-   section.disabled=!n
-   section.onclick=()=>{active=k;refreshProtect()}
-  }
-  const list=entries[active],other=active==='red'?'blue':'red',n=count(active)
-  for(const b of d.querySelectorAll('[data-map]')){
-   const code=b.dataset.map,selected=list.includes(code)
-   b.dataset.owner=sides.find(k=>entries[k].includes(code))||''
-   b.setAttribute('aria-pressed',String(selected))
-   b.disabled=!current.legal.includes(code)||entries[other].includes(code)||(!selected&&n>1&&list.length>=n)
-   b.onclick=()=>{
-    if(selected)list.splice(list.indexOf(code),1)
-    else{
-     if(n===1)list.splice(0,1,code)
-     else list.push(code)
-     if(list.length===n&&entries[other].length<count(other))active=other
-    }
-    refreshProtect()
-   }
-  }
-  submit.disabled=sides.some(k=>entries[k].length!==count(k))
- }
- $('#backProtect').onclick=()=>d.close()
- submit.onclick=()=>run(async()=>{
-  if(desk!==state.key||state.protectForm?.step!==f.step)return d.close()
-  submit.disabled=true
-  try{await act('protect_entry',{step:f.step,entries});d.close()}finally{if(d.open)refreshProtect?.()}
- })
- refreshProtect()
- d.showModal()
-}
-

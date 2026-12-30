@@ -31,7 +31,16 @@ def show():
         ev('window.demoEnglishNotes='+json.dumps((ROOT/'docs'/'RELEASE.en.md').read_text('utf8')))
         ev((ROOT/'tools'/'qa_views.js').read_text('utf8'))
         ev("setupViews("+json.dumps(mode)+")")
-        if "--scrollbars" in sys.argv:
+        if "--exits" in sys.argv or "--races" in sys.argv:
+            w.show()
+            ev((ROOT/'tools'/('qa_races.js' if '--races' in sys.argv else 'qa_exits.js')).read_text('utf8'))
+            for _ in range(100):
+                if ev('window.exitReport'):break
+                time.sleep(.2)
+            print(ev('exitReport'),flush=True)
+            passed=ev('exitReport.count>0&&!exitReport.errors.length')
+            w.destroy()
+        elif "--scrollbars" in sys.argv:
             w.show()
             for case,selector in [('time','dialog select'),('review','.reviewRow [data-col="0"]')]:
                 ev(f"displayView(cases.findIndex(c=>c[2]==='{case}'))")
@@ -267,7 +276,18 @@ def show():
               $('.qstrip .map:last-child') && !$('.qmeta') && document.querySelectorAll('.qstrip .mapSet').length===5
             })()""")
             assert ev("""(()=>{
-             displayView(50)
+             displayView(cases.findIndex(c=>c[2]==='protect'))
+             for(const ready of [false,true]){
+              state.protectForm.ready=ready
+              update()
+              if($('dialog').open||!$('.protectPanel'))return false
+              if(!ready){
+               $('[data-inline-map="NM1"]').click()
+               $('[data-inline-map="HD1"]').click()
+              }
+              if($('#inlineProtectSubmit').disabled||$('[data-inline-map="NM1"]').dataset.owner!=='red'||$('[data-inline-map="HD1"]').dataset.owner!=='blue')return false
+             }
+             displayView(cases.findIndex(c=>c[2]==='pick'))
              const s=state.s,b=$('header .danger')
              state.online=false
              s.readonly=true
@@ -338,6 +358,7 @@ def show():
                 return [note.top-rect('.qstrip').bottom,rect('.qroster').top-note.bottom]})()"""),flush=True)
             if "--qualifiers" in sys.argv:ev("displayView(cases.findIndex(c=>c[0]==='资格赛 · 准备'))")
             if "--rules" in sys.argv:ev("displayView(17)")
+            if "--protect" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='protect'))")
             if "--desk" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='pick'))")
             if "--mixed" in sys.argv:ev("displayView(cases.findIndex(c=>c[2]==='mixed'))")
             time.sleep(.3)
@@ -356,4 +377,4 @@ def show():
         w.destroy()
 webview.start(show,gui="edgechromium")
 
-if (demo or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)
+if (demo or "--races" in sys.argv or "--exits" in sys.argv or "--scrollbars" in sys.argv or "--trace-picker" in sys.argv or "--motion" in sys.argv or "--pickers" in sys.argv) and not passed:sys.exit(1)

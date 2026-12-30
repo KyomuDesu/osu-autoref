@@ -17,12 +17,22 @@
   const index=[...root.querySelectorAll('select')].indexOf(old)
   const width=selectSizes.get(old)
   const row=old.closest('.setting .row')
+  // Native selection changes the intrinsic width before change fires.
+  // Measure siblings at the previous width, and let the width tween move
+  // persistent siblings rather than also translating them a second time.
+  const prior=old.style.width
+  if(row&&width)old.style.width=width+'px'
   const before=row?captureParts(row,'.check'):null
+  if(row&&width)old.style.width=prior
   requestAnimationFrame(()=>{
    const field=old.isConnected?old:root.querySelectorAll('select')[index]
    if(!field||field.value!==old.value||!field.offsetWidth||field.options.length!==old.options.length)return
    const after=field.closest('.setting .row')
-   if(before&&after){before.root=after;animateParts(before)}
+   if(before&&after){
+    before.root=after
+    for(const list of before.items.values())for(const item of list)item.noTranslate=true
+    animateParts(before)
+   }
    const end=field.getBoundingClientRect().width
    if(width&&Math.abs(width-end)>1&&field.closest('.setting,.time-line')){
     playMotion(field,[{width:width+'px'},{width:end+'px'}],190)
@@ -60,7 +70,7 @@
  function open(input){
   if(input.disabled||input.readOnly||!input.isConnected)return
   if(active?.input===input&&active.box.matches(':popover-open'))return
-  active?.box.hidePopover()
+  active?.close()
   const clock=input.type==='time'
   const box=document.createElement('div')
   box.className='arPicker '+(clock?'timePicker':'datePicker')
@@ -69,8 +79,8 @@
   box.setAttribute('aria-label',clock?t('选择时间','Choose time'):t('选择日期','Choose date'))
   const owner=input.closest('dialog')
   ;(owner||document.body).append(box)
-  active={input,box}
-  const close=()=>{if(box.matches(':popover-open'))box.hidePopover()}
+  const close=()=>{if(box.matches(':popover-open'))box.hidePopover();else dispose()}
+  active={input,box,close}
   const cancel=()=>{close();input.focus({preventScroll:true})}
   function commit(value){
    input.value=value
@@ -89,18 +99,19 @@
   observer.observe(document.body,{childList:true,subtree:true})
   const controller=new AbortController()
   const signal=controller.signal
-  owner?.addEventListener('close',close,{signal})
+  owner?.addEventListener('close',()=>{if(!owner.open||!input.isConnected)close()},{signal})
   window.addEventListener('resize',position,{signal})
   document.addEventListener('scroll',outsideScroll,{capture:true,signal})
   document.addEventListener('focusin',e=>{if(!box.contains(e.target)&&e.target!==input)close()},{signal})
-  box.addEventListener('beforetoggle',e=>{
-   if(e.newState==='open')return
+  box.addEventListener('beforetoggle',e=>{if(e.newState==='closed')dispose()})
+  function dispose(){
+   if(signal.aborted)return
    controller.abort();observer.disconnect()
    if(active?.box===box)active=null
    input.removeAttribute('aria-expanded')
    box.inert=true
    setTimeout(()=>box.remove(),180)
-  })
+  }
   box.onkeydown=e=>{
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel()}
   }

@@ -5,7 +5,9 @@ from autoref.match.players import norm
 
 def observe(r,msg):
     s=r.s
-    if r.q or not getattr(r,"live",False) or s.get("manual") or s["phase"] not in ("playing","settle"):return
+    if r.q or not getattr(r,"live",False):return
+    if s["phase"] not in ("playing","settle") and not (
+            s["phase"]=="paused" and s.get("before")=="settle"):return
     if m:=re.fullmatch(r"(.+) finished playing \(Score: [\d,]+, (?:PASSED|FAILED)\)\.",msg):
         name=norm(m[1])
         if name in s["lineup"]:s.setdefault("score_times",{}).setdefault(name,r.clock())
@@ -42,6 +44,12 @@ def fetch_async(r,box):
             box["result"]="unknown"
     threading.Thread(target=work,daemon=True).start()
 
+def needs_audit(s):
+    times=s.get("score_times",{})
+    return bool(s.get("score_left") or s.get("incident") or
+                (times and max(times.values())-min(times.values())>=10))
+
+
 def hold(r):
     s=r.s
     if r.q or not getattr(r,"live",False) or s["phase"]!="settle":return False
@@ -55,7 +63,7 @@ def hold(r):
     if now<grace:
         r.arm(grace-now)
         return True
-    if gap<10 and not left and not s.get("incident"):return False
+    if not needs_audit(s):return False
     token=(s["key"],s["started"],s.get("attempt"))
     if getattr(r,"score_query",{}).get("token")!=token:
         r.score_query=dict(token=token,until=now+12)

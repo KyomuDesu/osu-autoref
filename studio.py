@@ -248,9 +248,14 @@ class Desk(QualDesk,Simulation):
         if m=="!mp aborttimer": return True
         if m=="!mp abort": return s["phase"]=="aborting"
         if s.get("call") or s.get("manual"): return False
-        if m.startswith("!mp mods ") and s["phase"]=="ready":
-            return (s.get("room_view",{}).get("status") not in ("starting","playing")
-                    and m=="!mp mods "+(" ".join(self.ref.mods()) or "None"))
+        if m.startswith(("!mp map ","!mp mods ")):
+            if (s["phase"]!="ready" or s.get("readonly") or s.get("closing")
+                    or s.get("room_view",{}).get("status") in ("starting","playing","closed")):
+                return False
+            if m.startswith("!mp map "):
+                beatmap=self.ref.pool.get(s.get("key"))
+                return beatmap is not None and m==f"!mp map {beatmap} {self.ref.c.get('mode',0)}"
+            return m=="!mp mods "+(" ".join(self.ref.mods()) or "None")
         if m=="!mp start 5": return (s["phase"]=="starting" and not s.get("start_sent")
             and s.get("room_view",{}).get("status") not in ("starting","playing"))
         if m.startswith("!mp timer "): return self.timer==(m,s["phase"],s["step"],s.get("attempt")) and bool(s.get("deadline"))
@@ -402,7 +407,13 @@ class Desk(QualDesk,Simulation):
             s["closing"]=r.clock()+12
         elif n!="•":
             r.listen(n,m,self.badges.refs if hasattr(self,"badges") else set())
-            checkpoints(self,r.player,n,m)
+            if self.link and not r.q and s["phase"]=="starting" and m.strip().lower()=="!ref":
+                # The IRC writer can be one event ahead of the desk's local echo.
+                with self.link.gate:
+                    if getattr(self.link,"start_sent",False):s["start_sent"]=True
+                    checkpoints(self,r.player,n,m)
+            else:
+                checkpoints(self,r.player,n,m)
 
     def request_live_snapshot(self):
         r=self.ref
@@ -1141,7 +1152,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.2",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.3",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

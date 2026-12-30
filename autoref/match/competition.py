@@ -512,7 +512,7 @@ class Qualifiers(Groups,Engine):
                     self.call_ref("同一选手成绩冲突 / Conflicting scores")
                 else:s["scores"][name]=raw
                 return
-            if p in ("ready","done","settle") and self.late_result(name,raw):return
+            if p in ("ready","done","settle","starting") and self.late_result(name,raw):return
             self.call_ref("收到未匹配的成绩 / Unmatched score")
             return
         if p=="starting" and msg.rstrip("!.") in ("Aborted the match start timer","Match start timer aborted"):
@@ -543,6 +543,8 @@ class Qualifiers(Groups,Engine):
         result=s["results"][i]
         old=next((v for v in result["players"] if v["uid"]==uid),None)
         if old:return old["raw"]==raw
+        # During countdown only a known duplicate is safe to discard.
+        if s["phase"]=="starting":return False
         job=next((j for j in s["queue"] if j["uid"]==uid and j["index"]==i),None)
         if not job or uid not in result.get("pending",[]) or s.get("call"):return False
         if s.get("makeup") and s["makeup"]["index"]==i and s["phase"]!="ready":return False
