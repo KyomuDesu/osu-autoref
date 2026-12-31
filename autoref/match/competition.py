@@ -226,7 +226,7 @@ class Qualifiers(Groups,Engine):
         if pending[1] is not None:self.force_until,self.force_ids=pending
         self.sent.clear()
         s=self.s
-        for k in ("group_due","missing_map","finish_wait","conflict","lineup_change","reason","block","pending_arrival"):
+        for k in ("approved","group_due","missing_map","finish_wait","conflict","lineup_change","reason","block","pending_arrival"):
             s.pop(k,None)
         super().select(key)
         self.poll_at=self.clock()+1.5
@@ -441,10 +441,33 @@ class Qualifiers(Groups,Engine):
             s.update(phase="settle",close_ok=False,finish_wait=self.clock()+3)
             self.arm(0)
 
+    def collect_score(self,name,raw):
+        s=self.s
+        if name not in s["lineup"]:
+            s["lineup_change"]=True
+            if not s.get("manual"):self.call_ref("收到未匹配的成绩 / Unmatched score")
+            return
+        original=s["scores"].setdefault(name,raw)
+        if original!=raw:
+            s["conflict"]=[name,original,raw]
+            if not s.get("manual"):self.call_ref("同一选手成绩冲突 / Conflicting scores")
+
     def system(self,msg):
         s=self.s
         p=s["phase"]
+        score=re.fullmatch(r"(.+) finished playing \(Score: ([\d,]+), (?:PASSED|FAILED)\)\.",msg)
         if s.get("manual"):
+            # Record evidence without sending, advancing or alerting during takeover.
+            if p=="starting" and msg=="The match has started!":
+                s.pop("last_played_index",None)
+            if p=="playing" and (left:=re.fullmatch(r"(.+) left the game\.?",msg)):
+                name=norm(left[1])
+                if name in s["lineup"] and name not in s["scores"]:
+                    uid=str(s["lineup"][name]["uid"])
+                    if uid not in s["incident"]:s["incident"].append(uid)
+            if score and (p=="playing" or p=="paused" and s.get("before")=="settle") and not s.get("finish_wait"):
+                self.collect_score(norm(score[1]),int(score[2].replace(",","")))
+                return
             return super().system(msg)
         if msg.startswith(("Changed beatmap","Beatmap changed")) or msg.rstrip(".!")=="All players are ready":
             self.no_map_since.clear()
@@ -503,14 +526,11 @@ class Qualifiers(Groups,Engine):
             self.call_ref("比赛中房间设置变化 / Room changed during play")
         if msg.startswith(("Invalid ","Failed to","You do not","Cannot ","Could not ")) and not s.get("call"):
             self.call_ref(msg[:120])
-        if m:=re.fullmatch(r"(.+) finished playing \(Score: ([\d,]+), (?:PASSED|FAILED)\)\.",msg):
-            name=norm(m[1])
-            raw=int(m[2].replace(",",""))
-            if p in ("playing","settle") and not s.get("finish_wait") and name in s.get("lineup",{}):
-                if name in s["scores"] and s["scores"][name]!=raw:
-                    s["conflict"]=[name,s["scores"][name],raw]
-                    self.call_ref("同一选手成绩冲突 / Conflicting scores")
-                else:s["scores"][name]=raw
+        if score:
+            name=norm(score[1])
+            raw=int(score[2].replace(",",""))
+            if p in ("playing","settle") and not s.get("finish_wait"):
+                self.collect_score(name,raw)
                 return
             if p in ("ready","done","settle","starting") and self.late_result(name,raw):return
             self.call_ref("收到未匹配的成绩 / Unmatched score")
@@ -589,7 +609,8 @@ class Qualifiers(Groups,Engine):
             self.review("没有可核实的完整记录，请核对 MP / Check match history")
             return
         missing=[(v["uid"],v.get("display",n)) for n,v in s["lineup"].items() if n not in s["scores"] and v["uid"] in self.active_players()]
-        if not s["makeup"] and any(str(uid) not in s["incident"] for uid,_ in missing) and not s.pop("approved",False):
+        approved=s.pop("approved",False)
+        if not s["makeup"] and any(str(uid) not in s["incident"] for uid,_ in missing) and not approved:
             self.review("未收到部分选手的成绩 / Incomplete results")
             return
         totals,details=self.score_details()

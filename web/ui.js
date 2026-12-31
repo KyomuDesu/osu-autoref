@@ -2,6 +2,17 @@ const $=s=>document.querySelector(s),E=v=>String(v??'').replace(/[&<>"']/g,x=>({
 let db,p,j=0,g,screen='login',step=0,zh=true,handlers=[],auth={nick:'',pw:'',remember:true,secret:'',client:''},state={},busy=false,channel='',prev='',editing=false,dialogAction
 const t=(a,b)=>zh?a:b,copy=x=>JSON.parse(JSON.stringify(x)),opts=(...x)=>Object.fromEntries(x.map(i=>[i,i]))
 const notices=new Map()
+function moveNotices(stack,change){
+ if(reduceMotion())return change()
+ const positions=new Map([...stack.children].map(n=>[n,n.getBoundingClientRect().top]))
+ change()
+ for(const [node,top] of positions){
+  if(!node.isConnected)continue
+  node.stackMotion?.cancel()
+  const dy=top-node.getBoundingClientRect().top
+  if(dy)node.stackMotion=node.animate([{translate:'0 '+dy+'px'},{translate:'0 0'}],{duration:230,easing:softOut})
+ }
+}
 function toast(m,type='warning'){
  if(m&&$('dialog[open]')?.innerText.split('\n').some(line=>line.trim()===m))return
  const stack=$('#toast'),old=notices.get(type)
@@ -16,20 +27,16 @@ function toast(m,type='warning'){
  el.className='notification '+type.split('-')[0]
  const glyph=document.createElement('span')
  glyph.textContent=({saved:'✓',sync:'↻',copy:'✓',progress:'…',remove:'✓',room:'!'})[type.split('-')[0]]||'i'
- el.append(glyph,document.createTextNode(m));stack.append(el)
+ el.append(glyph,document.createTextNode(m));moveNotices(stack,()=>stack.append(el))
  if(!reduceMotion())el.animate([{transform:'translateX(105%)',opacity:0},{transform:'translateX(0)',opacity:1}],{duration:350,easing:'cubic-bezier(.16,.8,.24,1)'})
  entry.timer=setTimeout(()=>retire(entry,235),type==='saved'?2100:4200)
  function retire(item,ms){
   item.leaving=true
   const finish=()=>{
    if(notices.get(item.type)!==item)return
-   const positions=new Map([...stack.children].map(n=>[n,n.getBoundingClientRect().top]))
-   notices.delete(item.type);item.el.remove()
+   notices.delete(item.type)
+   moveNotices(stack,()=>item.el.remove())
    if(item.next)toast(item.next,item.type)
-   for(const node of stack.children){
-    const dy=positions.get(node)-node.getBoundingClientRect().top
-    if(dy&&!reduceMotion())node.animate([{translate:'0 '+dy+'px'},{translate:'0 0'}],{duration:230,easing:softOut})
-   }
   }
   if(reduceMotion()){finish();return}
   setTimeout(finish,ms+35)
@@ -876,8 +883,6 @@ function reviewMatch(pending={}){
  const orderFields=missing.map(k=>'<label class="field" style="flex:1;min-width:0">'+(k==='pick'?t('Pick 先手','First Pick'):t('Ban 先手','First Ban'))+'<select data-lead="'+k+'">'+options({'':choose,...sides},first[k]||'')+'</select></label>').join('')
  const maps=opts(...pool.filter(k=>k!=='TB'))
  const timed=s.extra_active||s.extra_time?.length
- d.classList.add('reviewSheet')
- d.addEventListener('close',()=>d.classList.remove('reviewSheet'),{once:true})
  d.innerHTML='<h2>'+t('校对进度','Review progress')+' · BO'+state.bo+'</h2>'+(orderFields?'<div class="row" style="margin:14px 0">'+orderFields+'</div>':'')+'<div id="liveWins"></div><div class="reviewRows">'+
  [...draft,'TB'].map((token,i)=>{
  const [code,winner,team]=rows[i],tb=token==='TB',kind=tb?'pick':token.slice(0,-1)
@@ -973,7 +978,8 @@ function reviewMatch(pending={}){
    valid=true;btn.disabled=false
   }catch(e){if(id===seq&&next.isConnected)next.textContent=e.message}
  }
- d.onchange=e=>{
+ const onReviewChange=e=>{
+   if(!btn.isConnected)return
    if(e.target.dataset.lead)first[e.target.dataset.lead]=e.target.value
    const index=Array.from(d.querySelectorAll('.reviewRow')).indexOf(e.target.closest('.reviewRow'))
    if(index>=0){
@@ -983,8 +989,9 @@ function reviewMatch(pending={}){
    }
    preview()
  }
- d.addEventListener('close',()=>d.onchange=null,{once:true})
- btn.onclick=()=>run(async()=>{if(!valid)return;await act('review_apply',payload());d.close();toast(t('已校对，仍为人工接管','Progress saved · Manual control'))})
+ // The shared dialog may reopen before a queued close event is delivered.
+ d.querySelectorAll('input,select').forEach(field=>field.addEventListener('change',onReviewChange))
+ btn.onclick=()=>run(async()=>{if(!valid||state.key!==deskKey||!btn.isConnected)return;await act('review_apply',payload());if(!btn.isConnected||!d.open||state.key!==deskKey)return;d.close();toast(t('已校对，仍为人工接管','Progress saved · Manual control'))})
  preview();d.showModal()
 }
 let roomList=[],roomSignature='',polling=false

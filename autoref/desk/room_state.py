@@ -101,7 +101,8 @@ def observe(r,msg):
         view["until"]=0
         if view.get("status")=="starting":view["status"]="waiting"
         if "abort" in msg.lower() and s["phase"] in ("draft","ready","lobby"):
-            r.arm(0)
+            # The cancelled timer predates any replacement still waiting to be sent.
+            if not (s.get("break_pending") and not s.get("break_sent")):r.arm(0)
     elif msg.rstrip(".!")=="The match has started":
         view.update(status="playing",until=0,started=now)
         for v in slots:v.pop("score",None)

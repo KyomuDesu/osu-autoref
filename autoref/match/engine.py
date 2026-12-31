@@ -523,6 +523,7 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
             return
         if s.get("manual") or s.get("call") or s["phase"] not in ("lobby","roll","choice","draft","ready","settle"):
             raise ValueError("当前无法暂停 / Pause unavailable")
+        s["tech_timeout"]=bool(breaks.suspend_timeout(self))
         self.send("!mp aborttimer")
         self.pause("tech",0)
 
@@ -559,6 +560,9 @@ class Engine(Qualifier,Makeups,Scheduled,Ref):
         self.send("Resumed.")
         if s["left"]:
             self.send("!mp timer "+str(max(1,round(s["left"]))))
+        elif s.get("paused_by")=="tech" and s.pop("tech_timeout",False):
+            # An expired player timer must still run its final check or next queued break.
+            if not breaks.due(self):self.expire()
         self.poll_at=self.clock()+2
 
     def passive_next(self):

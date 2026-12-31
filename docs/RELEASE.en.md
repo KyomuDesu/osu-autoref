@@ -1,9 +1,7 @@
-# AutoRef · beta v2.1.3
+# AutoRef · beta v2.1.4
 
-- On first use, AutoRef now asks about automatic updates after you sign in.
-- AutoRef keeps tracking a start command already sent when someone calls !ref during the countdown. Selecting a different map also discards outdated map commands.
-- Letting teammates Pick or Ban no longer gives them timeout privileges. If the turn changes during a player lookup, the old request no longer costs the team a timeout.
-- Score timing checks now include scores received during manual control.
-- Duplicate scores from the previous qualifier map no longer trigger a referee alert during the next countdown.
-- Fixed the panel briefly switching back to automatic mode after a takeover and the Unpause button appearing late.
-- Adjusted spacing around rolls and fixed controls lingering after rapid option changes.
+- AutoRef now tracks qualifier disconnects during manual control. When automation resumes, disconnected players with missing scores enter the make-up queue.
+- Conflicting scores or scores from outside the qualifier lineup now require referee review. Approving a make-up no longer carries over to a replay.
+- After a technical pause, the current team gets its remaining timeout before the next team in the queue. Fixed timers starting twice or failing to start after a quick pause and resume.
+- Fixed the score failing to update when changing a map winner after quickly reopening Review progress.
+- Fixed switches and stacked notifications jumping during rapid updates.

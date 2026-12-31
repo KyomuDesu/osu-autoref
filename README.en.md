@@ -1,4 +1,4 @@
-# <img src="./assets/AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.1.3
+# <img src="./assets/AutoRef.svg" width="64" align="absmiddle" alt=""> AutoRef · beta v2.1.4
 
 [中文](./README.md) | **English**
 
@@ -6,7 +6,7 @@
 
 AutoRef is a Windows app for refereeing osu! tournaments. You can run qualifiers and head-to-head or team matches using your own IRC account.
 
-[Download for Windows x64](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v2.1.3/AutoRef-Beta-v2.1.3.exe) · [Release notes](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v2.1.3) · [Kyomu's Desktop article](https://kyomu.me/articles/9/)
+[Download for Windows x64](https://github.com/KyomuDesu/osu-autoref/releases/download/beta-v2.1.4/AutoRef-Beta-v2.1.4.exe) · [Release notes](https://github.com/KyomuDesu/osu-autoref/releases/tag/beta-v2.1.4) · [Kyomu's Desktop article](https://kyomu.me/articles/9/)
 
 AutoRef is still in beta, so please have a referee on hand during matches.
 
@@ -70,7 +70,7 @@ Windows x64 and Python 3.12. I recommend using a virtual environment.
 python -m pip install -r requirements.txt
 python -m unittest discover -q
 python -m PyInstaller --noconfirm AutoRef.spec
-.\dist\AutoRef-Beta-v2.1.3.exe --self-test
+.\dist\AutoRef-Beta-v2.1.4.exe --self-test
 ```
 
 See [autoref/match](autoref/match) for match rules, [autoref/desk](autoref/desk) for the referee desk and [web](web) for the UI. From the project root, run `python studio.py` to start AutoRef or `python -m tools.qa_views` to preview the screens offline.

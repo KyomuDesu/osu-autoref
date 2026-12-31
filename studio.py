@@ -214,7 +214,11 @@ class Desk(QualDesk,Simulation):
             self.note("→",m)
             return
         if m.startswith("!mp timer "):
-            self.timer=(m,r.s["phase"],r.s["step"],r.s.get("attempt"))
+            # Two timers may have identical text and phase. Only send the latest.
+            ticket=self.timer=(m,r.s["phase"],r.s["step"],r.s.get("attempt"))
+            q=self.link.urgent if r.s["phase"]=="paused" else self.link.out
+            q.put(Notice(None,m,lambda:self.timer is ticket and self.ref is r))
+            return
         if m=="!mp aborttimer" and r.stop_requested is not None:
             link=self.link
             token=breaks.player_timer(r)
@@ -227,7 +231,7 @@ class Desk(QualDesk,Simulation):
                 return False
             link.manual.put(Notice(None,m,valid_stop))
             return
-        if m in ("!mp aborttimer","!mp abort") or (r.s["phase"]=="paused" and m.startswith("!mp timer ")):
+        if m in ("!mp aborttimer","!mp abort"):
             self.link.urgent.put(m)
         elif r.s.get("call") or r.s.get("manual"):
             if not m.startswith("!"): self.link.manual.put(m)
@@ -240,6 +244,7 @@ class Desk(QualDesk,Simulation):
             else:self.note("↗","[AutoRef] "+text)
 
     def _valid(self,m):
+        if isinstance(m,Notice):m=m.text
         s=self.ref.s
         if s.get("closed") or s.get("manual") or not self.guard_message(m): return False
         if m.startswith("!mp invite ") and not self.ref.q:
@@ -1152,7 +1157,7 @@ if __name__=="__main__":
     desk=Desk() if testing else Manager(Desk)
     class Bridge:
         def dispatch(self,op,d): return desk.dispatch(op,d)
-    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.3",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
+    window=webview.create_window("AutoRef   /   Tournament Studio     •     Beta v2.1.4",html=page(),js_api=Bridge(),width=1220,height=860,min_size=(940,660),background_color="#F6F7FB",hidden=testing)
     def smoke():
         report=[]
         try:

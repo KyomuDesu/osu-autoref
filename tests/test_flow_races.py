@@ -184,3 +184,175 @@ class Races(unittest.TestCase):
         v.v.bot("The match has started!")
         self.assertEqual(v.s["phase"],"playing")
         self.assertEqual(v.sent.count("PRIVMSG #mp_123 :!mp start 5"),1)
+
+
+class QualifierHandoffs(unittest.TestCase):
+    def setUp(self):
+        from tests.test_live16 import Live
+        v=self.v=Live()
+        v.setUp()
+        self.r,self.s=v.r,v.s
+        self.r.begin()
+        self.start()
+
+    def start(self):
+        self.v.verify([1,2])
+        self.assertEqual(self.s["phase"],"starting")
+        self.r.system("The match has started!")
+
+    def score(self,n,value):
+        self.r.system(f"P{n} finished playing (Score: {value}, PASSED).")
+
+    def handoff(self):
+        self.r.system("The match has finished!")
+        self.assertFalse(self.s["results"])
+        self.r.manual(False)
+        self.v.tick(30)
+
+    def test_manual_score_conflict(self):
+        self.score(1,100)
+        self.r.manual(True)
+        self.score(1,101)
+        self.score(2,200)
+        self.handoff()
+        self.assertFalse(self.s["results"])
+        self.assertTrue(self.s.get("conflict"))
+
+    def test_manual_score_repeat(self):
+        self.r.manual(True)
+        self.score(1,100)
+        self.score(1,100)
+        self.score(2,200)
+        self.handoff()
+        self.assertEqual(self.s["results"][0]["totals"]["players"],300)
+
+    def test_conflict_approval_does_not_carry_to_replay(self):
+        self.score(1,100)
+        self.score(1,101)
+        self.r.system("The match has finished!")
+        self.r.release()
+        self.v.tick(30)
+        self.assertEqual(self.s["phase"],"review")
+        self.r.release()
+        self.r.enqueue_missing(True)
+        self.r.release()
+        self.r.replay("Replay")
+        self.start()
+        self.score(1,100)
+        self.r.system("The match has finished!")
+        self.v.tick(30)
+        self.assertFalse(self.s["results"])
+        self.assertEqual(self.s["phase"],"review")
+
+    def test_manual_dc_counts_missing_only_after_finish(self):
+        self.r.manual(True)
+        self.r.system("P1 left the game.")
+        self.score(2,100)
+        self.handoff()
+        self.assertEqual(self.s["results"][0]["pending"],[1])
+
+    def test_unknown_score_survives_simple_release(self):
+        self.score(1,100)
+        self.score(2,200)
+        self.score(3,300)
+        self.assertTrue(self.s.get("call"))
+        self.r.release()
+        self.r.system("The match has finished!")
+        self.v.tick(30)
+        self.assertFalse(self.s["results"])
+        self.assertEqual(self.s["phase"],"review")
+
+    def test_manual_unknown_score_does_not_pass_verification(self):
+        self.r.manual(True)
+        self.score(1,100)
+        self.score(2,200)
+        self.score(3,300)
+        self.handoff()
+        self.assertFalse(self.s["results"])
+        self.assertTrue(self.s.get("call"))
+
+
+class InterruptedTimers(unittest.TestCase):
+    def setUp(self):
+        self.v=test_studio.Studio()
+        self.v.setUp()
+        self.r,self.s=self.v.r,self.v.s
+        self.s.update(phase="ready",key="NM1",deadline=0)
+        self.r.live=True
+        self.r.player("a","!timeout")
+        self.s["break_sent"]=True
+        self.receipt("Countdown ends in 2 minutes")
+        self.v.now+=30
+
+    def receipt(self,msg):
+        observe(self.r,msg)
+        self.r.system(msg)
+
+    def test_tech_inside_player_timeout(self):
+        self.r.player("b","!timeout")
+        self.r.tech()
+        self.receipt("Countdown aborted")
+        self.assertFalse(self.s.get("break_issue"))
+        self.v.now+=200
+        self.r.tick()
+        self.assertEqual(self.s["phase"],"paused")
+        self.r.tech()
+        self.assertEqual(self.v.out.count("!mp timer 90"),1)
+        self.s["break_sent"]=True
+        self.receipt("Countdown ends in 1 minute and 30 seconds.")
+        self.assertEqual(self.s["break_owner"],101)
+        self.assertEqual(self.s["counts"]["red"],1)
+        self.assertTrue(self.r.unpause("a"))
+        self.receipt("Countdown aborted")
+        self.assertEqual(self.s["break_pending"][:2],["blue",120])
+
+    def test_shorter_timer_replaces_timeout(self):
+        self.receipt("Countdown ends in 5 seconds.")
+        self.v.now+=6
+        self.r.tick()
+        self.assertTrue(self.s.get("break_issue"))
+        self.assertFalse(self.s.get("ready_check"))
+
+    def test_tech_exactly_at_expiry(self):
+        self.v.now+=90
+        self.r.tech()
+        self.v.now+=20
+        self.r.tech()
+        self.v.now+=2
+        self.r.tick()
+        self.assertFalse(self.s.get("extra_active"))
+        self.assertTrue(self.s.get("ready_check"))
+
+    def test_normal_time_warning(self):
+        self.v.now+=60
+        self.receipt("Countdown ends in 30 seconds.")
+        self.assertFalse(self.s.get("break_issue"))
+        self.assertEqual(self.r.remaining(),30)
+
+
+class QueuedTimers(unittest.TestCase):
+    def setUp(self):
+        from tests.test_desk_queries import DeskQueries
+        v=self.v=DeskQueries()
+        v.setup_room()
+        self.s,self.r=v.s,v.r
+        self.s.update(phase="ready",key="NM1",deadline=0)
+        while not v.d.link.out.empty():v.d.link.out.get_nowait()
+        self.r.player("a","!timeout")
+
+    def test_replaced_pending_timer_not_sent_twice(self):
+        self.r.tech()
+        self.r.tech()
+        for _ in range(10):self.v.pump()
+        self.assertEqual(self.v.sent.count("PRIVMSG #mp_123 :!mp timer 120"),1)
+
+    def test_abort_receipt_before_new_timer_sent(self):
+        self.v.pump()
+        self.v.v.bot("Countdown ends in 2 minutes")
+        self.v.v.now+=30
+        self.r.tech()
+        self.r.tech()
+        self.v.pump()
+        self.v.v.bot("Countdown aborted")
+        for _ in range(10):self.v.pump()
+        self.assertEqual(self.v.sent.count("PRIVMSG #mp_123 :!mp timer 90"),1)

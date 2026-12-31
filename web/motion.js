@@ -111,13 +111,17 @@ function animateParts(previous){
   anim.onfinish=anim.oncancel=()=>{exits.delete(layer);layer.remove()}
  }
 }
+function knobPosition(el){
+ const transform=getComputedStyle(el.firstElementChild).transform
+ return transform==='none'?0:new DOMMatrixReadOnly(transform).m41
+}
 const toggleKey=el=>el.closest('.setting')?.querySelector('strong')?.textContent||el.getAttribute('aria-label')
 const editorParts=()=>captureParts($('main'),'.placed,.orderGroup,article > footer,.setting,.ruleBlock:not(:has(.setting)),.matchRow,.stage-tab,.tournament,.qual-config,.roomSample',el=>el.className.split(' ')[0]+':'+(el.querySelector('strong,h3,h2,button')?.textContent||el.textContent))
 function captureView(){
  let data=document.body.dataset
  const pane=$('main .rulePane')
  return {parts:screen==='edit'||screen==='home'||screen==='account'?editorParts():null,filter:$('main .matchRows')?.dataset.filter,view:data.view,page:data.step,sid:data.sid,pane,groups:[...document.querySelectorAll("article .segments")].map(group=>({key:group.textContent,rect:markerRect(group.querySelector('.picked'))})),selected:markerRect($('main .rulesNav .selected')),
-  toggles:new Map([...document.querySelectorAll('article .toggle')].map(e=>[toggleKey(e),e.classList.contains('on')])),
+  toggles:new Map([...document.querySelectorAll('article .toggle')].map(e=>[toggleKey(e),knobPosition(e)])),
   pieces:[...document.querySelectorAll('.tracklist .placed')].map(e=>({name:e.textContent,rect:e.getBoundingClientRect()})),
   bar:$('.bar div')?.getBoundingClientRect().width}
 }
@@ -162,9 +166,9 @@ function animateView(before){
   return
  }
  document.querySelectorAll('article .toggle').forEach(el=>{
-  const wasOn=before.toggles.get(toggleKey(el)),on=el.classList.contains('on')
-  if(wasOn!==undefined&&wasOn!==on)
-   playMotion(el.firstElementChild,[{transform:'translateX('+(wasOn?20:0)+'px)'},{transform:'translateX('+(on?20:0)+'px)'}],150)
+  const from=before.toggles.get(toggleKey(el)),to=knobPosition(el)
+  if(from!==undefined&&Math.abs(from-to)>.01)
+   playMotion(el.firstElementChild,[{transform:'translateX('+from+'px)'},{transform:'translateX('+to+'px)'}],150)
  })
  // Only draft pieces reflow. Identical actions are matched in occurrence order.
  const old=before.pieces

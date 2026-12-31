@@ -24,6 +24,26 @@ def due(r,manual_send=None):
     if not getattr(r,"live",False):announce(r,team,sec)
     return True
 
+def suspend_timeout(r):
+    """Return interrupted time to the head without charging the team twice."""
+    s=r.s
+    if r.q or s.get("break_issue") or r.stop_requested is not None:return
+    if s.get("extra_active"):
+        left=r.remaining()
+        team,owner=s.pop("extra_active"),s.pop("break_owner",None)
+        if left>0:
+            s.setdefault("extra_time",[]).insert(0,[team,max(1,round(left)),owner])
+        s.pop("break_end",None)
+    elif s.get("break_pending"):
+        # An unconfirmed timer still has its original entry at the front.
+        s.pop("break_pending")
+        s.pop("break_sent",None)
+    else:return
+    s["break_finished"]=True
+    r.arm(0)
+    return True
+
+
 def announce(r,team,secs):
     r.pause_notified=r.pause_ready_pending=False
     if r.s["phase"]=="ready" or r.s.get("manual") and r.s.get("before")=="ready":
@@ -113,7 +133,7 @@ def observe_break(r,msg):
             for k in ("break_sent","break_pending","break_issue"):s.pop(k,None)
             announce(r,team,sec)
         elif active:
-            if secs>max(0,s.get("break_end",now+secs)-now)+3:
+            if abs(now+secs-s.get("break_end",now+secs))>3:
                 s["break_issue"]="暂停被其他计时覆盖 / Timer replaced"
             else:s["break_end"]=now+secs
         elif not pending and queued and (s.get("manual") or s.get("call")) and s.get("break_finished"):

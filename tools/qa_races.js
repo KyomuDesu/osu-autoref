@@ -3,6 +3,38 @@
  let count=0
  const check=(test,msg)=>{count++;if(!test)errors.push(msg)}
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ displayView(17);navigate(4)
+ await pause(350)
+ const knob=()=>[...document.querySelectorAll('.setting')].find(n=>['允许 EZ','Allow EZ'].includes(n.querySelector('strong')?.textContent)).querySelector('.toggle span')
+ knob().scrollIntoView({block:'center'})
+ const x=()=>knob().getBoundingClientRect().left-knob().parentNode.getBoundingClientRect().left
+ for(let i=0;i<3;i++){
+  knob().parentNode.click()
+  await pause(35)
+  const at=x()
+  knob().parentNode.click()
+  check(Math.abs(x()-at)<1,['toggle jump',at,x()])
+  await pause(240)
+ }
+ displayView(cases.findIndex(c=>c[2]==='review'))
+ await pause(320)
+ const d=$('dialog')
+ d.close();reviewMatch()
+ await pause(320)
+ check(d.open&&d.querySelector('.reviewRows')?.getClientRects().length,'lost review layout')
+ const winner=d.querySelector('.winnerField:not(:disabled)')
+ const original=$('#liveWins').textContent
+ winner.value=winner.value==='red'?'blue':'red'
+ winner.dispatchEvent(new Event('change',{bubbles:true}))
+ check($('#liveWins').textContent!==original,'lost review changes')
+ d.close()
+ await pause(300)
+ toast('A','saved')
+ await pause(420)
+ const notice=notices.get('saved').el,top=notice.getBoundingClientRect().top
+ toast('B','sync')
+ check(Math.abs(top-notice.getBoundingClientRect().top)<1,'stacked notification jumped')
+ await pause(340)
  for(zh of [true,false])for(const extra of ['roll','choice','order','protect']){
   displayView(cases.findIndex(c=>c[2]===extra||c[1]===extra))
   await pause(320)
